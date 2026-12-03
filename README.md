@@ -80,6 +80,35 @@ service is paused. Set `Utilization` on the result for the resource parameters y
 `reportsUtilization`, and `Version` to the service's key of your `versions`. The library passes
 `version` through unchecked; reject unknown ones with `ErrInvalidArgument`.
 
+For storage utilization, `client.NewPrometheusClient` queries Prometheus's
+`kubelet_volume_stats_used_bytes` for the exact PVC names provided by the
+provider. Group each service's PVC names by its namespace and ID. The helper
+returns the fullest PVC for each service, rounded to whole MiB, and uses a
+two-second timeout (or the caller's shorter deadline). An empty Prometheus URL
+disables reporting. Call it once in `GetStatus` and attach only available values
+to the status for existing services:
+
+```go
+pvcs := map[client.ServiceLocation][]string{
+	{Namespace: namespace, ID: id}: {"data-service-replica-0", "data-service-replica-1"},
+}
+prometheus := client.NewPrometheusClient(prometheusURL)
+used, err := prometheus.StorageUsedMiB(ctx, pvcs)
+if err != nil {
+	logger.WarnContext(ctx, "failed to read storage utilization", "error", err)
+}
+// For each existing service, after constructing its status:
+if mib, ok := used[client.ServiceLocation{Namespace: namespace, ID: id}]; ok {
+	status.Utilization = map[string]float64{"storage": mib}
+}
+```
+
+Failures do not need to fail `GetStatus`; the returned map may contain partial
+results alongside an error. Missing PVC samples are omitted, so a service's
+maximum may not include every replica. Leave unavailable metrics out rather
+than reporting zero. The storage parameter must be declared in MiB for these
+values to match its unit.
+
 Embed `provider.Base` for the shared dependencies (Kubernetes client, logger) and helpers.
 
 Backups are an **opt-in capability**:
