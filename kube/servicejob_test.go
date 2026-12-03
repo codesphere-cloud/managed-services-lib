@@ -12,7 +12,6 @@ import (
 	"k8s.io/apimachinery/pkg/api/resource"
 
 	"github.com/codesphere-cloud/managed-services-lib/kube"
-	"github.com/codesphere-cloud/managed-services-lib/model"
 )
 
 var _ = Describe("Service job core", func() {
@@ -27,20 +26,20 @@ var _ = Describe("Service job core", func() {
 
 			Expect(spec.Name).To(Equal("something-svc-42"))
 			Expect(spec.Name).To(Equal(kube.ServiceJobName("something", "svc-42")))
-			Expect(spec.Labels).To(HaveKeyWithValue(model.ServiceIDLabel, "svc-42"))
+			Expect(spec.Labels).To(HaveKeyWithValue(kube.ServiceIDLabel, "svc-42"))
 		})
 
 		It("auto-stamps the key label for operations that have one", func() {
 			// Backup-family operations stamp the backup identity label from Key...
 			for _, op := range []string{kube.JobOpBackup, kube.JobOpDeleteBackup} {
 				spec := kube.ServiceJobSpec(kube.ServiceJob{Operation: op, MsID: "svc-42", Key: "bkp-7"})
-				Expect(spec.Labels).To(HaveKeyWithValue(model.BackupIDLabel, "bkp-7"))
+				Expect(spec.Labels).To(HaveKeyWithValue(kube.BackupIDLabel, "bkp-7"))
 			}
 
 			// ...operations without a registered label (restore, custom) do not.
 			for _, op := range []string{kube.JobOpRestore, "custom"} {
 				spec := kube.ServiceJobSpec(kube.ServiceJob{Operation: op, MsID: "svc-42", Key: "svc-42"})
-				Expect(spec.Labels).NotTo(HaveKey(model.BackupIDLabel))
+				Expect(spec.Labels).NotTo(HaveKey(kube.BackupIDLabel))
 			}
 		})
 
@@ -48,15 +47,15 @@ var _ = Describe("Service job core", func() {
 			spec := kube.ServiceJobSpec(kube.ServiceJob{
 				Operation: kube.JobOpBackup, MsID: "svc-42", Key: "bkp-7",
 				Labels: map[string]string{
-					"custom":             "yes",
-					model.ServiceIDLabel: "hijack",
-					model.BackupIDLabel:  "hijack",
+					"custom":            "yes",
+					kube.ServiceIDLabel: "hijack",
+					kube.BackupIDLabel:  "hijack",
 				},
 			})
 
 			Expect(spec.Labels).To(HaveKeyWithValue("custom", "yes"))
-			Expect(spec.Labels).To(HaveKeyWithValue(model.ServiceIDLabel, "svc-42"))
-			Expect(spec.Labels).To(HaveKeyWithValue(model.BackupIDLabel, "bkp-7"))
+			Expect(spec.Labels).To(HaveKeyWithValue(kube.ServiceIDLabel, "svc-42"))
+			Expect(spec.Labels).To(HaveKeyWithValue(kube.BackupIDLabel, "bkp-7"))
 		})
 
 		It("stamps the sanitized service name when set", func() {
@@ -65,7 +64,7 @@ var _ = Describe("Service job core", func() {
 				Operation: kube.JobOpBackup, MsID: "svc-42", Key: "bkp-7", MsName: &name,
 			})
 
-			Expect(spec.Labels).To(HaveKeyWithValue(model.NameLabel, "My-Service"))
+			Expect(spec.Labels).To(HaveKeyWithValue(kube.NameLabel, "My-Service"))
 		})
 
 		It("omits the name label when the name is unset or has no usable characters", func() {
@@ -74,14 +73,14 @@ var _ = Describe("Service job core", func() {
 				spec := kube.ServiceJobSpec(kube.ServiceJob{
 					Operation: kube.JobOpBackup, MsID: "svc-42", Key: "bkp-7", MsName: name,
 				})
-				Expect(spec.Labels).NotTo(HaveKey(model.NameLabel))
+				Expect(spec.Labels).NotTo(HaveKey(kube.NameLabel))
 
 				// A caller-set name label is dropped too, not kept as a fallback.
 				spec = kube.ServiceJobSpec(kube.ServiceJob{
 					Operation: kube.JobOpBackup, MsID: "svc-42", Key: "bkp-7", MsName: name,
-					Labels: map[string]string{model.NameLabel: "hijack"},
+					Labels: map[string]string{kube.NameLabel: "hijack"},
 				})
-				Expect(spec.Labels).NotTo(HaveKey(model.NameLabel))
+				Expect(spec.Labels).NotTo(HaveKey(kube.NameLabel))
 			}
 		})
 
@@ -89,10 +88,10 @@ var _ = Describe("Service job core", func() {
 			name := "my-service"
 			spec := kube.ServiceJobSpec(kube.ServiceJob{
 				Operation: kube.JobOpBackup, MsID: "svc-42", Key: "bkp-7", MsName: &name,
-				Labels: map[string]string{model.NameLabel: "hijack"},
+				Labels: map[string]string{kube.NameLabel: "hijack"},
 			})
 
-			Expect(spec.Labels).To(HaveKeyWithValue(model.NameLabel, "my-service"))
+			Expect(spec.Labels).To(HaveKeyWithValue(kube.NameLabel, "my-service"))
 		})
 
 		It("passes image pull secrets through", func() {

@@ -8,7 +8,6 @@ import (
 	. "github.com/onsi/gomega"
 
 	"github.com/codesphere-cloud/managed-services-lib/kube"
-	"github.com/codesphere-cloud/managed-services-lib/model"
 )
 
 var _ = Describe("Backup job helpers", func() {
@@ -25,8 +24,8 @@ var _ = Describe("Backup job helpers", func() {
 			})
 			Expect(spec.Name).To(Equal(kube.BackupJobName("bkp-7")))
 			// The backup operation auto-stamps the backup identity label.
-			Expect(spec.Labels).To(HaveKeyWithValue(model.ServiceIDLabel, "svc-42"))
-			Expect(spec.Labels).To(HaveKeyWithValue(model.BackupIDLabel, "bkp-7"))
+			Expect(spec.Labels).To(HaveKeyWithValue(kube.ServiceIDLabel, "svc-42"))
+			Expect(spec.Labels).To(HaveKeyWithValue(kube.BackupIDLabel, "bkp-7"))
 		})
 	})
 

@@ -16,7 +16,6 @@ import (
 	"github.com/codesphere-cloud/managed-services-lib/client"
 	"github.com/codesphere-cloud/managed-services-lib/kube"
 	"github.com/codesphere-cloud/managed-services-lib/kube/mocks"
-	"github.com/codesphere-cloud/managed-services-lib/model"
 	"github.com/codesphere-cloud/managed-services-lib/provider"
 )
 
@@ -48,12 +47,12 @@ var _ = Describe("PatchUnchanged", func() {
 	})
 
 	ctx := context.Background()
-	ref := model.ResourceRef{Name: "svc", Namespace: "rg-1"}
+	ref := kube.ResourceRef{Name: "svc", Namespace: "rg-1"}
 	obj := &metav1.ObjectMeta{UID: "uid-1", Generation: 3}
-	change := []model.K8sPatch{{Op: "replace", Path: "/spec/image", Value: "new"}}
+	change := []kube.PatchOp{{Op: "replace", Path: "/spec/image", Value: "new"}}
 
 	It("tests the UID and generation it read before the change", func() {
-		k8s.EXPECT().Patch(ctx, ref, []model.K8sPatch{
+		k8s.EXPECT().Patch(ctx, ref, []kube.PatchOp{
 			{Op: "test", Path: "/metadata/uid", Value: types.UID("uid-1")},
 			{Op: "test", Path: "/metadata/generation", Value: int64(3)},
 			{Op: "replace", Path: "/spec/image", Value: "new"},

@@ -1,7 +1,7 @@
 // Copyright (c) Codesphere Inc.
 // SPDX-License-Identifier: Apache-2.0
 
-package model
+package kube
 
 import (
 	"regexp"
@@ -45,8 +45,8 @@ type ListOptions struct {
 	FieldSelector string
 }
 
-// K8sPatch represents a JSON patch operation.
-type K8sPatch struct {
+// PatchOp is a JSON patch operation.
+type PatchOp struct {
 	// Op is the operation (add, remove, replace, move, copy, test).
 	Op string `json:"op"`
 

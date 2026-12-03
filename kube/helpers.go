@@ -17,9 +17,9 @@ import (
 )
 
 // FindServiceNamespace discovers the namespace for a service ID by cluster-wide label lookup.
-func FindServiceNamespace(ctx context.Context, k KubernetesClient, api model.APIResource, providerType string, id model.ServiceID) (string, error) {
-	labelSelector := fmt.Sprintf("%s=%s,%s=%s", model.ProviderLabel, providerType, model.ServiceIDLabel, string(id))
-	list, err := k.List(ctx, model.ListOptions{
+func FindServiceNamespace(ctx context.Context, k KubernetesClient, api APIResource, providerType string, id model.ServiceID) (string, error) {
+	labelSelector := fmt.Sprintf("%s=%s,%s=%s", ProviderLabel, providerType, ServiceIDLabel, string(id))
+	list, err := k.List(ctx, ListOptions{
 		APIResource:   api,
 		Namespace:     "", // Cluster-wide
 		LabelSelector: labelSelector,
@@ -34,8 +34,8 @@ func FindServiceNamespace(ctx context.Context, k KubernetesClient, api model.API
 }
 
 // ListByLabel lists resources by label selector across all namespaces.
-func ListByLabel(ctx context.Context, k KubernetesClient, api model.APIResource, labelSelector string) ([]string, error) {
-	list, err := k.List(ctx, model.ListOptions{
+func ListByLabel(ctx context.Context, k KubernetesClient, api APIResource, labelSelector string) ([]string, error) {
+	list, err := k.List(ctx, ListOptions{
 		APIResource:   api,
 		Namespace:     "", // Cluster-wide
 		LabelSelector: labelSelector,
@@ -47,7 +47,7 @@ func ListByLabel(ctx context.Context, k KubernetesClient, api model.APIResource,
 	ids := []string{}
 	for _, item := range list.Items {
 		if labels := item.GetLabels(); labels != nil {
-			if id, ok := labels[model.ServiceIDLabel]; ok {
+			if id, ok := labels[ServiceIDLabel]; ok {
 				ids = append(ids, id)
 			}
 		}
@@ -57,8 +57,8 @@ func ListByLabel(ctx context.Context, k KubernetesClient, api model.APIResource,
 
 // PatchUnchanged applies patches only if obj's UID and generation are unchanged.
 // Without a status subresource, status writes bump the generation too.
-func PatchUnchanged(ctx context.Context, k KubernetesClient, ref model.ResourceRef, obj metav1.Object, patches []model.K8sPatch) error {
-	guarded := append([]model.K8sPatch{
+func PatchUnchanged(ctx context.Context, k KubernetesClient, ref ResourceRef, obj metav1.Object, patches []PatchOp) error {
+	guarded := append([]PatchOp{
 		{Op: "test", Path: "/metadata/uid", Value: obj.GetUID()},
 		{Op: "test", Path: "/metadata/generation", Value: obj.GetGeneration()},
 	}, patches...)
@@ -73,12 +73,12 @@ func PatchUnchanged(ctx context.Context, k KubernetesClient, ref model.ResourceR
 // StoredReplicas reads the replica count stored in the given annotation on the
 // referenced resource, used to restore the desired count on unpause. It falls back
 // to DefaultPausedReplicas when the annotation is absent or unparseable.
-func StoredReplicas(ctx context.Context, k KubernetesClient, ref model.ResourceRef, annotationKey string) (int, error) {
+func StoredReplicas(ctx context.Context, k KubernetesClient, ref ResourceRef, annotationKey string) (int, error) {
 	obj, err := k.Get(ctx, ref)
 	if err != nil {
 		return 0, err
 	}
-	return provider.ReplicasFromAnnotation(obj.GetAnnotations(), annotationKey), nil
+	return ReplicasFromAnnotation(obj.GetAnnotations(), annotationKey), nil
 }
 
 // ParseSizeMiB parses a Kubernetes quantity string (e.g. "5Gi", "1024Mi") into

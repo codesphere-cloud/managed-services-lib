@@ -1,7 +1,7 @@
 // Copyright (c) Codesphere Inc.
 // SPDX-License-Identifier: Apache-2.0
 
-package provider_test
+package api_test
 
 import (
 	"context"
@@ -18,6 +18,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/stretchr/testify/mock"
 
+	"github.com/codesphere-cloud/managed-services-lib/api"
 	"github.com/codesphere-cloud/managed-services-lib/client"
 	"github.com/codesphere-cloud/managed-services-lib/client/mocks"
 	"github.com/codesphere-cloud/managed-services-lib/model"
@@ -140,9 +141,9 @@ var _ = Describe("Routes", func() {
 		p = &fakeProvider{}
 		router = gin.New()
 		group := router.Group("/api/v1/fake")
-		provider.RegisterRoutes(group, p)
-		provider.RegisterBackupRoutes(group, p)
-		provider.RegisterMaintenanceRoutes(group, p)
+		api.RegisterRoutes(group, p)
+		api.RegisterBackupRoutes(group, p)
+		api.RegisterMaintenanceRoutes(group, p)
 	})
 
 	Describe("POST /", func() {
