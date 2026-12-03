@@ -81,19 +81,22 @@ service is paused. Set `Utilization` on the result for the resource parameters y
 `version` through unchecked; reject unknown ones with `ErrInvalidArgument`.
 
 For storage utilization, `client.NewPrometheusClient` queries Prometheus's
-`kubelet_volume_stats_used_bytes` for the exact PVC names provided by the
-provider. Group each service's PVC names by its namespace and ID. The helper
-returns the fullest PVC for each service, rounded to whole MiB, and uses a
-two-second timeout (or the caller's shorter deadline). An empty Prometheus URL
-disables reporting. Call it once in `GetStatus` and attach only available values
-to the status for existing services:
+`kubelet_volume_stats_used_bytes` using one full-name RE2 expression per service.
+Prometheus discovers all matching PVCs, including replicas beyond the desired
+count. The helper returns the fullest available PVC for each service, rounded
+to whole MiB, and uses a two-second timeout (or the caller's shorter deadline).
+An empty Prometheus URL disables reporting. Call it once in `GetStatus` and
+attach only available values to the status for existing services:
 
 ```go
-pvcs := map[client.ServiceLocation][]string{
-	{Namespace: namespace, ID: id}: {"data-service-replica-0", "data-service-replica-1"},
+patterns := map[client.ServiceLocation]string{
+	// OpenSearch: clusterName is the OpenSearchCluster name, not necessarily its service ID.
+	{Namespace: namespace, ID: id}: `data-` + regexp.QuoteMeta(clusterName) + `-nodes-[0-9]+`,
+	// ClickHouse: chiClusterName is the installation's cluster name (e.g. "main").
+	{Namespace: chiNamespace, ID: chiID}: `data-chi-` + regexp.QuoteMeta(string(chiID)) + `-` + regexp.QuoteMeta(chiClusterName) + `-0-[0-9]+-0`,
 }
 prometheus := client.NewPrometheusClient(prometheusURL)
-used, err := prometheus.StorageUsedMiB(ctx, pvcs)
+used, err := prometheus.StorageUsedMiBMatching(ctx, patterns)
 if err != nil {
 	logger.WarnContext(ctx, "failed to read storage utilization", "error", err)
 }
@@ -107,7 +110,10 @@ Failures do not need to fail `GetStatus`; the returned map may contain partial
 results alongside an error. Missing PVC samples are omitted, so a service's
 maximum may not include every replica. Leave unavailable metrics out rather
 than reporting zero. The storage parameter must be declared in MiB for these
-values to match its unit.
+values to match its unit. Escape literal names and IDs with `regexp.QuoteMeta`.
+Expressions match entire PVC names and only within the service's namespace. If
+multiple services in a namespace match the same PVC, that sample is omitted and
+an error is returned.
 
 Embed `provider.Base` for the shared dependencies (Kubernetes client, logger) and helpers.
 

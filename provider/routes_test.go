@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"time"
 
@@ -479,19 +480,19 @@ var _ = Describe("Routes", func() {
 
 		It("reports Prometheus storage for existing services without adding missing ones", func() {
 			prometheus := mocks.NewMockPrometheusClient(GinkgoT())
-			prometheus.EXPECT().StorageUsedMiB(mock.Anything, map[client.ServiceLocation][]string{
-				{Namespace: "rg-1", ID: "svc-1"}:   {"data-svc-1-0"},
-				{Namespace: "rg-1", ID: "missing"}: {"data-missing-0"},
+			prometheus.EXPECT().StorageUsedMiBMatching(mock.Anything, map[client.ServiceLocation]string{
+				{Namespace: "rg-1", ID: "svc-1"}:   `data-svc-1-[0-9]+`,
+				{Namespace: "rg-1", ID: "missing"}: `data-missing-[0-9]+`,
 			}).Return(map[client.ServiceLocation]float64{
 				{Namespace: "rg-1", ID: "svc-1"}:   5,
 				{Namespace: "rg-1", ID: "missing"}: 1,
 			}, nil).Once()
 			p.statusFunc = func(ctx context.Context, ids []model.ServiceID) (map[model.ServiceID]model.ServiceStatus[fakeParams, fakeConfig, fakeDetails], error) {
-				pvcs := make(map[client.ServiceLocation][]string, len(ids))
+				patterns := make(map[client.ServiceLocation]string, len(ids))
 				for _, id := range ids {
-					pvcs[client.ServiceLocation{Namespace: "rg-1", ID: id}] = []string{"data-" + string(id) + "-0"}
+					patterns[client.ServiceLocation{Namespace: "rg-1", ID: id}] = "data-" + regexp.QuoteMeta(string(id)) + "-[0-9]+"
 				}
-				used, err := prometheus.StorageUsedMiB(ctx, pvcs)
+				used, err := prometheus.StorageUsedMiBMatching(ctx, patterns)
 				Expect(err).NotTo(HaveOccurred())
 				status := provider.NewServiceStatus(fakeParams{}, fakeConfig{}, fakeDetails{}, nil, nil, nil)
 				if value, ok := used[client.ServiceLocation{Namespace: "rg-1", ID: "svc-1"}]; ok {
