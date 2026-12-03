@@ -31,14 +31,14 @@ type ServiceLocation struct {
 
 // PrometheusClient reads storage utilization from Prometheus.
 type PrometheusClient interface {
-	// StorageUsedMiB queries kubelet volume usage and returns the fullest matching
-	// PVC with an available sample for each service, rounded to whole MiB. pvcs
-	// maps each service to the full names of its PVCs in the service's namespace.
-	// A PVC must not belong to multiple services. An empty URL or no PVCs disables
-	// the query. Missing and invalid samples are omitted, so the maximum may not
-	// include every PVC; errors can accompany partial results and should be logged
-	// without failing status.
-	StorageUsedMiB(ctx context.Context, pvcs map[ServiceLocation][]string) (map[ServiceLocation]float64, error)
+	// StorageUsedMiBMatching discovers PVCs using a full-name RE2 expression for
+	// each service and returns the fullest available sample rounded to MiB.
+	// An empty URL or no patterns disables the query. Missing and invalid
+	// samples are omitted, so the maximum may not include every PVC. Errors can
+	// accompany partial results and should be logged without failing status.
+	// A sample matching multiple services in its namespace is omitted and
+	// reported as an error. Escape literal names embedded in expressions.
+	StorageUsedMiBMatching(ctx context.Context, patterns map[ServiceLocation]string) (map[ServiceLocation]float64, error)
 }
 
 type prometheusClient struct {
@@ -51,42 +51,51 @@ func NewPrometheusClient(prometheusURL string) PrometheusClient {
 	return &prometheusClient{url: prometheusURL}
 }
 
-func (c *prometheusClient) StorageUsedMiB(ctx context.Context, pvcs map[ServiceLocation][]string) (map[ServiceLocation]float64, error) {
-	if c.url == "" || len(pvcs) == 0 {
+func (c *prometheusClient) StorageUsedMiBMatching(ctx context.Context, patterns map[ServiceLocation]string) (map[ServiceLocation]float64, error) {
+	if c.url == "" || len(patterns) == 0 {
 		return nil, nil
 	}
-	type pvcLocation struct {
-		namespace string
-		name      string
+	type matcher struct {
+		service ServiceLocation
+		pattern *regexp.Regexp
 	}
-	owners := make(map[pvcLocation]ServiceLocation)
-	names := make(map[string]struct{})
-	for service, pvcNames := range pvcs {
+	matchers := make([]matcher, 0, len(patterns))
+	queryPatterns := make([]string, 0, len(patterns))
+	for service, pattern := range patterns {
 		if service.Namespace == "" || service.ID == "" {
 			return nil, errors.New("service namespace and ID must not be empty")
 		}
-		for _, name := range pvcNames {
-			if name == "" {
-				return nil, errors.New("PVC name must not be empty")
-			}
-			key := pvcLocation{namespace: service.Namespace, name: name}
-			if owner, ok := owners[key]; ok && owner != service {
-				return nil, fmt.Errorf("PVC %q in namespace %q belongs to multiple services", name, service.Namespace)
-			}
-			owners[key] = service
-			names[name] = struct{}{}
+		if pattern == "" {
+			return nil, errors.New("PVC pattern must not be empty")
 		}
+		re, err := regexp.Compile(`\A(?:` + pattern + `)\z`)
+		if err != nil {
+			return nil, fmt.Errorf("invalid PVC pattern for service %q in namespace %q: %w", service.ID, service.Namespace, err)
+		}
+		matchers = append(matchers, matcher{service: service, pattern: re})
+		queryPatterns = append(queryPatterns, "(?:"+pattern+")")
 	}
-	if len(names) == 0 {
-		return nil, nil
-	}
-	escapedNames := make([]string, 0, len(names))
-	for name := range names {
-		escapedNames = append(escapedNames, regexp.QuoteMeta(name))
-	}
-	sort.Strings(escapedNames)
-	pattern := strings.Join(escapedNames, "|")
+	sort.Strings(queryPatterns)
+	return c.queryStorageUsedMiB(ctx, strings.Join(queryPatterns, "|"), func(namespace, pvc string) (ServiceLocation, bool, error) {
+		var service ServiceLocation
+		found := false
+		for _, matcher := range matchers {
+			if (namespace == "" || matcher.service.Namespace == namespace) && matcher.pattern.MatchString(pvc) {
+				if namespace == "" {
+					return ServiceLocation{}, false, fmt.Errorf("invalid storage sample for PVC %q", pvc)
+				}
+				if found && service != matcher.service {
+					return ServiceLocation{}, false, fmt.Errorf("PVC %q in namespace %q matches multiple services", pvc, namespace)
+				}
+				service = matcher.service
+				found = true
+			}
+		}
+		return service, found, nil
+	})
+}
 
+func (c *prometheusClient) queryStorageUsedMiB(ctx context.Context, pattern string, owner func(string, string) (ServiceLocation, bool, error)) (map[ServiceLocation]float64, error) {
 	u, err := url.Parse(c.url)
 	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") || u.RawQuery != "" || u.Fragment != "" {
 		return nil, fmt.Errorf("invalid Prometheus URL %q", c.url)
@@ -143,14 +152,11 @@ func (c *prometheusClient) StorageUsedMiB(ctx context.Context, pvcs map[ServiceL
 	for _, sample := range response.Data.Result {
 		pvc := sample.Metric["persistentvolumeclaim"]
 		namespace := sample.Metric["namespace"]
-		if _, ok := names[pvc]; !ok {
+		key, ok, err := owner(namespace, pvc)
+		if err != nil {
+			sampleErrors = append(sampleErrors, err)
 			continue
 		}
-		if namespace == "" {
-			sampleErrors = append(sampleErrors, fmt.Errorf("invalid storage sample for PVC %q", pvc))
-			continue
-		}
-		key, ok := owners[pvcLocation{namespace: namespace, name: pvc}]
 		if !ok {
 			continue
 		}
