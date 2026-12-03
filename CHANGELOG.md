@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.17.0](https://github.com/codesphere-cloud/managed-services-lib/compare/v0.16.0...v0.17.0) (2026-12-03)
+
+
+### Features
+
+* add Base.PatchUnchanged for guarded patches ([#68](https://github.com/codesphere-cloud/managed-services-lib/issues/68)) ([6c0b544](https://github.com/codesphere-cloud/managed-services-lib/commit/6c0b5447d72a520ff96dfbf7e75126660eb9b989))
+* add confidential compute building blocks ([#66](https://github.com/codesphere-cloud/managed-services-lib/issues/66)) ([ef9eee3](https://github.com/codesphere-cloud/managed-services-lib/commit/ef9eee38647c8eefc84573dfcc1a055707e8c399))
+
+
+### Bug Fixes
+
+* **deps:** update kubernetes monorepo to v0.37.3 ([#59](https://github.com/codesphere-cloud/managed-services-lib/issues/59)) ([6827498](https://github.com/codesphere-cloud/managed-services-lib/commit/6827498a72533e6c0060b55ecfdcbd48cc83e51c))
+* **deps:** update module github.com/onsi/ginkgo/v2 to v2.35.0 ([#60](https://github.com/codesphere-cloud/managed-services-lib/issues/60)) ([ab33f3e](https://github.com/codesphere-cloud/managed-services-lib/commit/ab33f3e71d97949c9220d6f01aef152c40838ade))
+
 ## [0.16.0](https://github.com/codesphere-cloud/managed-services-lib/compare/v0.15.0...v0.16.0) (2026-12-03)
 
 
