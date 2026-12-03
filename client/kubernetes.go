@@ -42,7 +42,7 @@ var (
 
 // KubernetesClient defines the interface for Kubernetes operations.
 //
-//go:generate mockery --name=KubernetesClient --output=./mocks --outpkg=mocks
+//go:generate go tool mockery
 type KubernetesClient interface {
 	// Create creates a new resource.
 	Create(ctx context.Context, api model.APIResource, namespace string, obj *unstructured.Unstructured) (*unstructured.Unstructured, error)
