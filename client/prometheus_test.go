@@ -64,6 +64,37 @@ var _ = Describe("StorageUsedMiBMatching response handling", func() {
 	})
 
 	Context("matching service PVCs", func() {
+		It("limits the Prometheus namespace selector to unique literal requested namespaces", func() {
+			var query string
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				query = r.URL.Query().Get("query")
+				_, _ = fmt.Fprint(w, `{"status":"success","data":{"resultType":"vector","result":[]}}`)
+			}))
+			defer server.Close()
+			patterns := map[client.ServiceLocation]string{
+				{Namespace: "rg.1", ID: "first"}:  `data-cluster-nodes-[0-9]+`,
+				{Namespace: "rg.1", ID: "second"}: `data-other-nodes-[0-9]+`,
+				{Namespace: "rg-2", ID: "third"}:  `data-cluster-nodes-[0-9]+`,
+			}
+
+			_, err := client.NewPrometheusClient(server.URL).StorageUsedMiBMatching(context.Background(), patterns)
+
+			Expect(err).NotTo(HaveOccurred())
+			selector := regexp.MustCompile(`namespace=~("(?:\\.|[^"\\])*")`)
+			match := selector.FindStringSubmatch(query)
+			Expect(match).To(HaveLen(2))
+			namespacePattern, err := strconv.Unquote(match[1])
+			Expect(err).NotTo(HaveOccurred())
+			Expect(namespacePattern).To(Equal(`rg-2|rg\.1`))
+			matches := regexp.MustCompile(`\A(?:` + namespacePattern + `)\z`)
+			Expect(matches.MatchString("rg.1")).To(BeTrue())
+			Expect(matches.MatchString("rg-2")).To(BeTrue())
+			Expect(matches.MatchString("rgX1")).To(BeFalse())
+			Expect(matches.MatchString("rg-3")).To(BeFalse())
+			Expect(matches.MatchString("")).To(BeFalse())
+			Expect(query).To(ContainSubstring(`persistentvolumeclaim=~`))
+		})
+
 		It("discovers all matching ClickHouse and OpenSearch replicas by namespace and service", func() {
 			var query string
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

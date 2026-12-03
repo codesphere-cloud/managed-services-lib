@@ -61,6 +61,7 @@ func (c *prometheusClient) StorageUsedMiBMatching(ctx context.Context, patterns 
 	}
 	matchers := make([]matcher, 0, len(patterns))
 	queryPatterns := make([]string, 0, len(patterns))
+	namespaces := make(map[string]struct{}, len(patterns))
 	for service, pattern := range patterns {
 		if service.Namespace == "" || service.ID == "" {
 			return nil, errors.New("service namespace and ID must not be empty")
@@ -74,9 +75,10 @@ func (c *prometheusClient) StorageUsedMiBMatching(ctx context.Context, patterns 
 		}
 		matchers = append(matchers, matcher{service: service, pattern: re})
 		queryPatterns = append(queryPatterns, "(?:"+pattern+")")
+		namespaces[service.Namespace] = struct{}{}
 	}
 	sort.Strings(queryPatterns)
-	return c.queryStorageUsedMiB(ctx, strings.Join(queryPatterns, "|"), func(namespace, pvc string) (ServiceLocation, bool, error) {
+	return c.queryStorageUsedMiB(ctx, strings.Join(queryPatterns, "|"), namespaces, func(namespace, pvc string) (ServiceLocation, bool, error) {
 		var service ServiceLocation
 		found := false
 		for _, matcher := range matchers {
@@ -95,15 +97,20 @@ func (c *prometheusClient) StorageUsedMiBMatching(ctx context.Context, patterns 
 	})
 }
 
-func (c *prometheusClient) queryStorageUsedMiB(ctx context.Context, pattern string, owner func(string, string) (ServiceLocation, bool, error)) (map[ServiceLocation]float64, error) {
+func (c *prometheusClient) queryStorageUsedMiB(ctx context.Context, pattern string, namespaces map[string]struct{}, owner func(string, string) (ServiceLocation, bool, error)) (map[ServiceLocation]float64, error) {
 	u, err := url.Parse(c.url)
 	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") || u.RawQuery != "" || u.Fragment != "" {
 		return nil, errors.New("invalid Prometheus URL")
 	}
 	u.Path = strings.TrimRight(u.Path, "/") + "/api/v1/query"
 	u.RawPath = ""
-	query := `max by (namespace, persistentvolumeclaim) (kubelet_volume_stats_used_bytes{persistentvolumeclaim=~` +
-		strconv.Quote(pattern) + `})`
+	namespacePatterns := make([]string, 0, len(namespaces))
+	for namespace := range namespaces {
+		namespacePatterns = append(namespacePatterns, regexp.QuoteMeta(namespace))
+	}
+	sort.Strings(namespacePatterns)
+	query := `max by (namespace, persistentvolumeclaim) (kubelet_volume_stats_used_bytes{namespace=~` +
+		strconv.Quote(strings.Join(namespacePatterns, "|")) + `,persistentvolumeclaim=~` + strconv.Quote(pattern) + `})`
 	params := url.Values{}
 	params.Set("query", query)
 	u.RawQuery = params.Encode()
