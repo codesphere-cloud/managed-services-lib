@@ -47,9 +47,6 @@ type KubernetesClient interface {
 	// Create creates a new resource.
 	Create(ctx context.Context, api model.APIResource, namespace string, obj *unstructured.Unstructured) (*unstructured.Unstructured, error)
 
-	// Apply creates or updates a resource with server-side apply, so it is safe to repeat.
-	Apply(ctx context.Context, api model.APIResource, namespace string, obj *unstructured.Unstructured) (*unstructured.Unstructured, error)
-
 	// Get retrieves a resource by reference.
 	Get(ctx context.Context, ref model.ResourceRef) (*unstructured.Unstructured, error)
 
@@ -157,20 +154,6 @@ func (c *kubernetesClientImpl) Create(ctx context.Context, api model.APIResource
 		result, err = c.dynamicClient.Resource(gvr).Create(ctx, obj, metav1.CreateOptions{})
 	}
 
-	if err != nil {
-		return nil, wrapK8sError(err)
-	}
-	return result, nil
-}
-
-const fieldManager = "managed-services"
-
-func (c *kubernetesClientImpl) Apply(ctx context.Context, api model.APIResource, namespace string, obj *unstructured.Unstructured) (*unstructured.Unstructured, error) {
-	var resource dynamic.ResourceInterface = c.dynamicClient.Resource(toGVR(api))
-	if namespace != "" {
-		resource = c.dynamicClient.Resource(toGVR(api)).Namespace(namespace)
-	}
-	result, err := resource.Apply(ctx, obj.GetName(), obj, metav1.ApplyOptions{FieldManager: fieldManager, Force: true})
 	if err != nil {
 		return nil, wrapK8sError(err)
 	}

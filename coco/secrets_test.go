@@ -35,14 +35,14 @@ var _ = Describe("ApplySecrets", func() {
 		kube    *mocks.MockKubernetesClient
 		config  coco.Config
 		secrets coco.Secrets
-		applied []model.APIResource
+		created []model.APIResource
 		objs    syncerObjects
 	)
 
 	BeforeEach(func() {
 		ctx = context.Background()
 		kube = mocks.NewMockKubernetesClient(GinkgoT())
-		applied = nil
+		created = nil
 		objs = syncerObjects{}
 		config = coco.Config{VHSMURL: "https://vhsm.example.com", SecretSyncImage: "registry.example.com/secret-sync:1"}
 		secrets = coco.Secrets{
@@ -72,20 +72,20 @@ var _ = Describe("ApplySecrets", func() {
 		}
 	})
 
-	recordApplies := func(failOn *model.APIResource) {
-		kube.EXPECT().Apply(ctx, mock.Anything, "ms-ns", mock.Anything).RunAndReturn(
+	recordCreates := func(failOn *model.APIResource, failWith error) {
+		kube.EXPECT().Create(ctx, mock.Anything, "ms-ns", mock.Anything).RunAndReturn(
 			func(_ context.Context, api model.APIResource, _ string, u *unstructured.Unstructured) (*unstructured.Unstructured, error) {
 				if failOn != nil && api == *failOn {
-					return nil, errBoom
+					return nil, failWith
 				}
-				applied = append(applied, api)
+				created = append(created, api)
 				objs.add(api, u)
 				return u, nil
 			})
 	}
 
 	apply := func() {
-		recordApplies(nil)
+		recordCreates(nil, nil)
 		Expect(config.ApplySecrets(ctx, kube, secrets)).To(Succeed())
 	}
 
@@ -234,17 +234,24 @@ var _ = Describe("ApplySecrets", func() {
 		})
 	})
 
-	It("applies the syncer's objects in order", func() {
+	It("creates the syncer's objects in order", func() {
 		apply()
 
-		Expect(applied).To(Equal([]model.APIResource{model.ServiceAccountAPI, model.RoleAPI, model.RoleBindingAPI, model.DeploymentAPI}))
+		Expect(created).To(Equal([]model.APIResource{model.ServiceAccountAPI, model.RoleAPI, model.RoleBindingAPI, model.DeploymentAPI}))
 	})
 
-	It("stops at a failure and deletes nothing, so it can be retried", func() {
-		recordApplies(&model.RoleBindingAPI)
+	It("stops at a failure and deletes nothing", func() {
+		recordCreates(&model.RoleBindingAPI, errBoom)
 
 		Expect(config.ApplySecrets(ctx, kube, secrets)).To(MatchError(errBoom))
-		Expect(applied).To(Equal([]model.APIResource{model.ServiceAccountAPI, model.RoleAPI}))
+		Expect(created).To(Equal([]model.APIResource{model.ServiceAccountAPI, model.RoleAPI}))
+	})
+
+	It("keeps what already exists, so a retry creates the rest", func() {
+		recordCreates(&model.RoleAPI, client.ErrResourceConflict)
+
+		Expect(config.ApplySecrets(ctx, kube, secrets)).To(Succeed())
+		Expect(created).To(Equal([]model.APIResource{model.ServiceAccountAPI, model.RoleBindingAPI, model.DeploymentAPI}))
 	})
 })
 

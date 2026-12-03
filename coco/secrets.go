@@ -112,8 +112,8 @@ func (s Secrets) declaration(vhsmURL string) (string, error) {
 	return string(b), err
 }
 
-// ApplySecrets starts syncing s from the vHSM, or brings an existing sync up to
-// date. It is safe to call again after a failure.
+// ApplySecrets starts syncing s from the vHSM. It creates only what is missing,
+// so it is safe to call again after a failure and never deletes anything.
 func (c Config) ApplySecrets(ctx context.Context, k client.KubernetesClient, s Secrets) error {
 	objs, err := c.secretObjects(s)
 	if err != nil {
@@ -124,8 +124,9 @@ func (c Config) ApplySecrets(ctx context.Context, k client.KubernetesClient, s S
 		if err != nil {
 			return err
 		}
-		if _, err := k.Apply(ctx, o.api, s.Namespace, &unstructured.Unstructured{Object: u}); err != nil {
-			return fmt.Errorf("applying secret sync %s %s: %w", o.api.Plural, s.Name, err)
+		_, err = k.Create(ctx, o.api, s.Namespace, &unstructured.Unstructured{Object: u})
+		if err != nil && !errors.Is(err, client.ErrResourceConflict) {
+			return fmt.Errorf("creating secret sync %s %s: %w", o.api.Plural, s.Name, err)
 		}
 	}
 	return nil
