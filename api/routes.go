@@ -1,7 +1,7 @@
 // Copyright (c) Codesphere Inc.
 // SPDX-License-Identifier: Apache-2.0
 
-package provider
+package api
 
 import (
 	"errors"
@@ -12,6 +12,7 @@ import (
 
 	"github.com/codesphere-cloud/managed-services-lib/client"
 	"github.com/codesphere-cloud/managed-services-lib/model"
+	"github.com/codesphere-cloud/managed-services-lib/provider"
 )
 
 // serviceFields are the service-level fields the contract defines on create and
@@ -64,7 +65,7 @@ type backupBody struct {
 // RegisterRoutes registers CRUD routes for a managed service provider on the given router group.
 func RegisterRoutes[PlanParams, Config, Secrets, Details, UpdateParams any](
 	group *gin.RouterGroup,
-	p Provider[PlanParams, Config, Secrets, Details, UpdateParams],
+	p provider.Provider[PlanParams, Config, Secrets, Details, UpdateParams],
 ) {
 	// GET / - List all service IDs or get detailed status
 	group.GET("", func(c *gin.Context) {
@@ -109,7 +110,7 @@ func RegisterRoutes[PlanParams, Config, Secrets, Details, UpdateParams any](
 			Version: body.Version,
 		}
 
-		if err := p.Create(c.Request.Context(), CreateRequest[PlanParams, Config, Secrets]{
+		if err := p.Create(c.Request.Context(), provider.CreateRequest[PlanParams, Config, Secrets]{
 			ServiceInfo:     service,
 			CustomSubdomain: body.CustomSubdomain,
 			Plan:            body.Plan.Parameters,
@@ -153,7 +154,7 @@ func RegisterRoutes[PlanParams, Config, Secrets, Details, UpdateParams any](
 			Version: fields.Version,
 		}
 
-		if err := p.Update(c.Request.Context(), UpdateRequest[UpdateParams]{
+		if err := p.Update(c.Request.Context(), provider.UpdateRequest[UpdateParams]{
 			ServiceInfo:     service,
 			CustomSubdomain: fields.CustomSubdomain,
 			Pause:           fields.Pause,
@@ -180,7 +181,7 @@ func RegisterRoutes[PlanParams, Config, Secrets, Details, UpdateParams any](
 // RegisterBackupRoutes mounts backup endpoints.
 func RegisterBackupRoutes(
 	group *gin.RouterGroup,
-	b Backups,
+	b provider.Backups,
 ) {
 	// PUT /backups/:id - Take a backup
 	group.PUT("/backups/:id", func(c *gin.Context) {
@@ -232,7 +233,7 @@ func RegisterBackupRoutes(
 // RegisterMaintenanceRoutes mounts the maintenance endpoint.
 func RegisterMaintenanceRoutes(
 	group *gin.RouterGroup,
-	m Maintenance,
+	m provider.Maintenance,
 ) {
 	// POST /:id/maintenance - Apply the pending maintenance
 	group.POST("/:id/maintenance", func(c *gin.Context) {
@@ -244,10 +245,10 @@ func RegisterMaintenanceRoutes(
 	})
 }
 
-func parseBackup(c *gin.Context) (BackupRequest, error) {
+func parseBackup(c *gin.Context) (provider.BackupRequest, error) {
 	var body backupBody
 	if err := c.ShouldBindJSON(&body); err != nil {
-		return BackupRequest{}, err
+		return provider.BackupRequest{}, err
 	}
 
 	serviceInfo := model.ServiceInfoBackup{
@@ -256,7 +257,7 @@ func parseBackup(c *gin.Context) (BackupRequest, error) {
 		TeamID: body.TeamID,
 	}
 
-	return BackupRequest{
+	return provider.BackupRequest{
 		ServiceInfoBackup: serviceInfo,
 		BackupID:          model.BackupId(c.Param("id")),
 		Config:            body.Config,
@@ -271,28 +272,28 @@ func parseBackup(c *gin.Context) (BackupRequest, error) {
 // to avoid leaking Kubernetes internals.
 func HandleError(c *gin.Context, err error) {
 	switch {
-	case errors.Is(err, ErrServiceNotFound):
+	case errors.Is(err, provider.ErrServiceNotFound):
 		slog.Warn("client error", "error", err)
 		c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
-	case errors.Is(err, ErrBackupNotFound):
+	case errors.Is(err, provider.ErrBackupNotFound):
 		slog.Warn("client error", "error", err)
 		c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
-	case errors.Is(err, ErrInvalidArgument):
+	case errors.Is(err, provider.ErrInvalidArgument):
 		slog.Warn("client error", "error", err)
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-	case errors.Is(err, ErrServiceNotHealthy):
+	case errors.Is(err, provider.ErrServiceNotHealthy):
 		slog.Warn("client error", "error", err)
 		c.JSON(http.StatusBadGateway, gin.H{"error": err.Error()})
-	case errors.Is(err, ErrNamespaceNotFound):
+	case errors.Is(err, provider.ErrNamespaceNotFound):
 		slog.Warn("client error", "error", err)
 		c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
-	case errors.Is(err, ErrConflict):
+	case errors.Is(err, provider.ErrConflict):
 		slog.Warn("client error", "error", err)
 		c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
-	case errors.Is(err, ErrServiceUnavailable):
+	case errors.Is(err, provider.ErrServiceUnavailable):
 		slog.Warn("client error", "error", err)
 		c.JSON(http.StatusServiceUnavailable, gin.H{"error": err.Error()})
-	case errors.Is(err, ErrNotImplemented):
+	case errors.Is(err, provider.ErrNotImplemented):
 		slog.Warn("client error", "error", err)
 		c.JSON(http.StatusNotImplemented, gin.H{"error": err.Error()})
 	case errors.Is(err, client.ErrResourceNotFound):

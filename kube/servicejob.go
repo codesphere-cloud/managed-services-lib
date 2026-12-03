@@ -8,8 +8,6 @@ import (
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
-
-	"github.com/codesphere-cloud/managed-services-lib/model"
 )
 
 // Operation prefixes for detached service Jobs. Each becomes the Job name prefix
@@ -26,8 +24,8 @@ const (
 // without the caller having to remember it. Operations absent from this map
 // (restore, provider-defined kinds) carry only the ServiceIDLabel.
 var operationKeyLabels = map[string]string{
-	JobOpBackup:       model.BackupIDLabel,
-	JobOpDeleteBackup: model.BackupIDLabel,
+	JobOpBackup:       BackupIDLabel,
+	JobOpDeleteBackup: BackupIDLabel,
 }
 
 // ServiceJob describes a detached one-shot operation run on behalf of a managed
@@ -87,14 +85,14 @@ func ServiceJobSpec(j ServiceJob) JobSpec {
 	maps.Copy(labels, j.Labels)
 	// Identity labels are authoritative — set them last so caller labels cannot
 	// override them.
-	labels[model.ServiceIDLabel] = j.MsID
+	labels[ServiceIDLabel] = j.MsID
 
 	// NameLabel only ever comes from MsName: drop any caller-set value first,
 	// so a missing or unusable name leaves no label rather than a caller's.
-	delete(labels, model.NameLabel)
+	delete(labels, NameLabel)
 	if j.MsName != nil {
-		if v := model.SanitizeLabelValue(*j.MsName); v != "" {
-			labels[model.NameLabel] = v
+		if v := SanitizeLabelValue(*j.MsName); v != "" {
+			labels[NameLabel] = v
 		}
 	}
 

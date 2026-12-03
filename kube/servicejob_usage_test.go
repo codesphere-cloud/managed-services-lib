@@ -17,7 +17,6 @@ import (
 
 	"github.com/codesphere-cloud/managed-services-lib/kube"
 	"github.com/codesphere-cloud/managed-services-lib/kube/mocks"
-	"github.com/codesphere-cloud/managed-services-lib/model"
 )
 
 func runningJob(name, namespace string) *batchv1.Job {
@@ -57,7 +56,7 @@ var _ = Describe("Dispatching operations with ServiceJob + JobRunner", func() {
 		k8s.On("Patch", mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()
 		withUID := &unstructured.Unstructured{Object: map[string]any{}}
 		withUID.SetUID("job-uid") // returned to Run for secret adoption
-		k8s.On("Create", mock.Anything, model.JobAPI, mock.Anything, mock.Anything).
+		k8s.On("Create", mock.Anything, kube.JobAPI, mock.Anything, mock.Anything).
 			Run(func(a mock.Arguments) { created = a.Get(3).(*unstructured.Unstructured) }).
 			Return(withUID, nil)
 	}
@@ -73,14 +72,14 @@ var _ = Describe("Dispatching operations with ServiceJob + JobRunner", func() {
 			Command:   []string{"/backup"},
 			Env:       map[string]string{"BACKUP_STORE_ENDPOINT_URL": "https://s3.example.com"},
 			Secrets:   map[string]string{"BACKUP_STORE_SECRET_KEY": "shh"},
-			Labels:    map[string]string{model.TeamIDLabel: "7"},
+			Labels:    map[string]string{kube.TeamIDLabel: "7"},
 		})
 		Expect(runner.Run(ctx, namespace, spec)).To(Succeed())
 
 		Expect(created.GetName()).To(Equal("backup-bkp-7"))
-		Expect(created.GetLabels()).To(HaveKeyWithValue(model.ServiceIDLabel, "svc-42"))
-		Expect(created.GetLabels()).To(HaveKeyWithValue(model.BackupIDLabel, "bkp-7"))
-		Expect(created.GetLabels()).To(HaveKeyWithValue(model.TeamIDLabel, "7"))
+		Expect(created.GetLabels()).To(HaveKeyWithValue(kube.ServiceIDLabel, "svc-42"))
+		Expect(created.GetLabels()).To(HaveKeyWithValue(kube.BackupIDLabel, "bkp-7"))
+		Expect(created.GetLabels()).To(HaveKeyWithValue(kube.TeamIDLabel, "7"))
 	})
 
 	It("DeleteBackup: dispatches delete-backup-<backupID> with the same backup identity", func() {
@@ -98,8 +97,8 @@ var _ = Describe("Dispatching operations with ServiceJob + JobRunner", func() {
 
 		Expect(created.GetName()).To(Equal("delete-backup-bkp-7"))
 		Expect(created.GetName()).NotTo(Equal(kube.BackupJobName("bkp-7"))) // distinct from take-backup
-		Expect(created.GetLabels()).To(HaveKeyWithValue(model.ServiceIDLabel, "svc-42"))
-		Expect(created.GetLabels()).To(HaveKeyWithValue(model.BackupIDLabel, "bkp-7"))
+		Expect(created.GetLabels()).To(HaveKeyWithValue(kube.ServiceIDLabel, "svc-42"))
+		Expect(created.GetLabels()).To(HaveKeyWithValue(kube.BackupIDLabel, "bkp-7"))
 	})
 
 	It("Restore-on-create: dispatches restore-<msID>, keyed on the service", func() {
@@ -118,9 +117,9 @@ var _ = Describe("Dispatching operations with ServiceJob + JobRunner", func() {
 		Expect(runner.Run(ctx, namespace, spec)).To(Succeed())
 
 		Expect(created.GetName()).To(Equal("restore-svc-42"))
-		Expect(created.GetLabels()).To(HaveKeyWithValue(model.ServiceIDLabel, "svc-42"))
+		Expect(created.GetLabels()).To(HaveKeyWithValue(kube.ServiceIDLabel, "svc-42"))
 		// Restore is not backup-scoped, so it carries no backup-id label.
-		Expect(created.GetLabels()).NotTo(HaveKey(model.BackupIDLabel))
+		Expect(created.GetLabels()).NotTo(HaveKey(kube.BackupIDLabel))
 	})
 
 	It("GetBackupStatus: polls the backup job and maps it to the contract status", func() {
@@ -134,8 +133,8 @@ var _ = Describe("Dispatching operations with ServiceJob + JobRunner", func() {
 	})
 
 	It("DeleteBackup cleanup: removes the backup job and its owned secret", func() {
-		k8s.On("Delete", mock.Anything, mock.MatchedBy(func(r model.ResourceRef) bool {
-			return r.APIResource == model.JobAPI && r.Name == "backup-bkp-7"
+		k8s.On("Delete", mock.Anything, mock.MatchedBy(func(r kube.ResourceRef) bool {
+			return r.APIResource == kube.JobAPI && r.Name == "backup-bkp-7"
 		})).Return(nil)
 		k8s.On("DeleteSecret", mock.Anything, namespace, "backup-bkp-7").Return(nil)
 

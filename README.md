@@ -118,9 +118,11 @@ Expressions match entire PVC names and only within the service's namespace. If
 multiple services in a namespace match the same PVC, that sample is omitted and
 an error is returned.
 
-Packages `api`, `provider`, `model` and `client` do not depend on Kubernetes. A provider that runs
-on Kubernetes uses package `kube` too: the provider keeps its own `kube.KubernetesClient`, logger
-and, if it runs Jobs, a `kube.JobRunner`. The helpers `kube.FindServiceNamespace`, `ListByLabel`,
+Package `provider` holds the contract: the interfaces, request types and errors. It depends on
+neither gin nor Kubernetes. Package `api` serves it over HTTP. Packages `api`, `provider`, `model`
+and `client` do not depend on Kubernetes. A provider that runs on Kubernetes uses package `kube`
+too, which also holds the label keys and conventions such as `kube.NamespaceForTeam`. The provider
+keeps its own `kube.KubernetesClient`, logger and, if it runs Jobs, a `kube.JobRunner`. The helpers `kube.FindServiceNamespace`, `ListByLabel`,
 `StoredReplicas` and `PatchUnchanged` take the client as their first argument after the context.
 
 Backups are an **opt-in capability**:
@@ -167,9 +169,9 @@ logger := slog.Default()
 routes := map[string]func(*gin.RouterGroup){
 	"mysvc": func(g *gin.RouterGroup) {
 		p := mysvc.NewProvider(k8s, logger)
-		provider.RegisterRoutes(g, p)       // CRUD
-		provider.RegisterBackupRoutes(g, p) // backups
-		provider.RegisterMaintenanceRoutes(g, p) // maintenance
+		api.RegisterRoutes(g, p)            // CRUD
+		api.RegisterBackupRoutes(g, p)      // backups
+		api.RegisterMaintenanceRoutes(g, p) // maintenance
 	},
 }
 

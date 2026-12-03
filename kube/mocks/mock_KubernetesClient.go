@@ -7,7 +7,7 @@ package mocks
 import (
 	"context"
 
-	"github.com/codesphere-cloud/managed-services-lib/model"
+	"github.com/codesphere-cloud/managed-services-lib/kube"
 	mock "github.com/stretchr/testify/mock"
 	v10 "k8s.io/api/batch/v1"
 	"k8s.io/api/core/v1"
@@ -51,7 +51,7 @@ func (_m *MockKubernetesClient) EXPECT() *MockKubernetesClient_Expecter {
 }
 
 // Create provides a mock function for the type MockKubernetesClient
-func (_mock *MockKubernetesClient) Create(ctx context.Context, api model.APIResource, namespace string, obj *unstructured.Unstructured) (*unstructured.Unstructured, error) {
+func (_mock *MockKubernetesClient) Create(ctx context.Context, api kube.APIResource, namespace string, obj *unstructured.Unstructured) (*unstructured.Unstructured, error) {
 	ret := _mock.Called(ctx, api, namespace, obj)
 
 	if len(ret) == 0 {
@@ -60,17 +60,17 @@ func (_mock *MockKubernetesClient) Create(ctx context.Context, api model.APIReso
 
 	var r0 *unstructured.Unstructured
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, model.APIResource, string, *unstructured.Unstructured) (*unstructured.Unstructured, error)); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, kube.APIResource, string, *unstructured.Unstructured) (*unstructured.Unstructured, error)); ok {
 		return returnFunc(ctx, api, namespace, obj)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, model.APIResource, string, *unstructured.Unstructured) *unstructured.Unstructured); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, kube.APIResource, string, *unstructured.Unstructured) *unstructured.Unstructured); ok {
 		r0 = returnFunc(ctx, api, namespace, obj)
 	} else {
 		if ret.Get(0) != nil {
 			r0 = ret.Get(0).(*unstructured.Unstructured)
 		}
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, model.APIResource, string, *unstructured.Unstructured) error); ok {
+	if returnFunc, ok := ret.Get(1).(func(context.Context, kube.APIResource, string, *unstructured.Unstructured) error); ok {
 		r1 = returnFunc(ctx, api, namespace, obj)
 	} else {
 		r1 = ret.Error(1)
@@ -85,22 +85,22 @@ type MockKubernetesClient_Create_Call struct {
 
 // Create is a helper method to define mock.On call
 //   - ctx context.Context
-//   - api model.APIResource
+//   - api kube.APIResource
 //   - namespace string
 //   - obj *unstructured.Unstructured
 func (_e *MockKubernetesClient_Expecter) Create(ctx any, api any, namespace any, obj any) *MockKubernetesClient_Create_Call {
 	return &MockKubernetesClient_Create_Call{Call: _e.mock.On("Create", ctx, api, namespace, obj)}
 }
 
-func (_c *MockKubernetesClient_Create_Call) Run(run func(ctx context.Context, api model.APIResource, namespace string, obj *unstructured.Unstructured)) *MockKubernetesClient_Create_Call {
+func (_c *MockKubernetesClient_Create_Call) Run(run func(ctx context.Context, api kube.APIResource, namespace string, obj *unstructured.Unstructured)) *MockKubernetesClient_Create_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 model.APIResource
+		var arg1 kube.APIResource
 		if args[1] != nil {
-			arg1 = args[1].(model.APIResource)
+			arg1 = args[1].(kube.APIResource)
 		}
 		var arg2 string
 		if args[2] != nil {
@@ -125,7 +125,7 @@ func (_c *MockKubernetesClient_Create_Call) Return(unstructured1 *unstructured.U
 	return _c
 }
 
-func (_c *MockKubernetesClient_Create_Call) RunAndReturn(run func(ctx context.Context, api model.APIResource, namespace string, obj *unstructured.Unstructured) (*unstructured.Unstructured, error)) *MockKubernetesClient_Create_Call {
+func (_c *MockKubernetesClient_Create_Call) RunAndReturn(run func(ctx context.Context, api kube.APIResource, namespace string, obj *unstructured.Unstructured) (*unstructured.Unstructured, error)) *MockKubernetesClient_Create_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -205,7 +205,7 @@ func (_c *MockKubernetesClient_CreateSecret_Call) RunAndReturn(run func(ctx cont
 }
 
 // Delete provides a mock function for the type MockKubernetesClient
-func (_mock *MockKubernetesClient) Delete(ctx context.Context, ref model.ResourceRef) error {
+func (_mock *MockKubernetesClient) Delete(ctx context.Context, ref kube.ResourceRef) error {
 	ret := _mock.Called(ctx, ref)
 
 	if len(ret) == 0 {
@@ -213,7 +213,7 @@ func (_mock *MockKubernetesClient) Delete(ctx context.Context, ref model.Resourc
 	}
 
 	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, model.ResourceRef) error); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, kube.ResourceRef) error); ok {
 		r0 = returnFunc(ctx, ref)
 	} else {
 		r0 = ret.Error(0)
@@ -228,20 +228,20 @@ type MockKubernetesClient_Delete_Call struct {
 
 // Delete is a helper method to define mock.On call
 //   - ctx context.Context
-//   - ref model.ResourceRef
+//   - ref kube.ResourceRef
 func (_e *MockKubernetesClient_Expecter) Delete(ctx any, ref any) *MockKubernetesClient_Delete_Call {
 	return &MockKubernetesClient_Delete_Call{Call: _e.mock.On("Delete", ctx, ref)}
 }
 
-func (_c *MockKubernetesClient_Delete_Call) Run(run func(ctx context.Context, ref model.ResourceRef)) *MockKubernetesClient_Delete_Call {
+func (_c *MockKubernetesClient_Delete_Call) Run(run func(ctx context.Context, ref kube.ResourceRef)) *MockKubernetesClient_Delete_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 model.ResourceRef
+		var arg1 kube.ResourceRef
 		if args[1] != nil {
-			arg1 = args[1].(model.ResourceRef)
+			arg1 = args[1].(kube.ResourceRef)
 		}
 		run(
 			arg0,
@@ -256,7 +256,7 @@ func (_c *MockKubernetesClient_Delete_Call) Return(err error) *MockKubernetesCli
 	return _c
 }
 
-func (_c *MockKubernetesClient_Delete_Call) RunAndReturn(run func(ctx context.Context, ref model.ResourceRef) error) *MockKubernetesClient_Delete_Call {
+func (_c *MockKubernetesClient_Delete_Call) RunAndReturn(run func(ctx context.Context, ref kube.ResourceRef) error) *MockKubernetesClient_Delete_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -325,7 +325,7 @@ func (_c *MockKubernetesClient_DeleteSecret_Call) RunAndReturn(run func(ctx cont
 }
 
 // Get provides a mock function for the type MockKubernetesClient
-func (_mock *MockKubernetesClient) Get(ctx context.Context, ref model.ResourceRef) (*unstructured.Unstructured, error) {
+func (_mock *MockKubernetesClient) Get(ctx context.Context, ref kube.ResourceRef) (*unstructured.Unstructured, error) {
 	ret := _mock.Called(ctx, ref)
 
 	if len(ret) == 0 {
@@ -334,17 +334,17 @@ func (_mock *MockKubernetesClient) Get(ctx context.Context, ref model.ResourceRe
 
 	var r0 *unstructured.Unstructured
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, model.ResourceRef) (*unstructured.Unstructured, error)); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, kube.ResourceRef) (*unstructured.Unstructured, error)); ok {
 		return returnFunc(ctx, ref)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, model.ResourceRef) *unstructured.Unstructured); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, kube.ResourceRef) *unstructured.Unstructured); ok {
 		r0 = returnFunc(ctx, ref)
 	} else {
 		if ret.Get(0) != nil {
 			r0 = ret.Get(0).(*unstructured.Unstructured)
 		}
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, model.ResourceRef) error); ok {
+	if returnFunc, ok := ret.Get(1).(func(context.Context, kube.ResourceRef) error); ok {
 		r1 = returnFunc(ctx, ref)
 	} else {
 		r1 = ret.Error(1)
@@ -359,20 +359,20 @@ type MockKubernetesClient_Get_Call struct {
 
 // Get is a helper method to define mock.On call
 //   - ctx context.Context
-//   - ref model.ResourceRef
+//   - ref kube.ResourceRef
 func (_e *MockKubernetesClient_Expecter) Get(ctx any, ref any) *MockKubernetesClient_Get_Call {
 	return &MockKubernetesClient_Get_Call{Call: _e.mock.On("Get", ctx, ref)}
 }
 
-func (_c *MockKubernetesClient_Get_Call) Run(run func(ctx context.Context, ref model.ResourceRef)) *MockKubernetesClient_Get_Call {
+func (_c *MockKubernetesClient_Get_Call) Run(run func(ctx context.Context, ref kube.ResourceRef)) *MockKubernetesClient_Get_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 model.ResourceRef
+		var arg1 kube.ResourceRef
 		if args[1] != nil {
-			arg1 = args[1].(model.ResourceRef)
+			arg1 = args[1].(kube.ResourceRef)
 		}
 		run(
 			arg0,
@@ -387,7 +387,7 @@ func (_c *MockKubernetesClient_Get_Call) Return(unstructured1 *unstructured.Unst
 	return _c
 }
 
-func (_c *MockKubernetesClient_Get_Call) RunAndReturn(run func(ctx context.Context, ref model.ResourceRef) (*unstructured.Unstructured, error)) *MockKubernetesClient_Get_Call {
+func (_c *MockKubernetesClient_Get_Call) RunAndReturn(run func(ctx context.Context, ref kube.ResourceRef) (*unstructured.Unstructured, error)) *MockKubernetesClient_Get_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -625,7 +625,7 @@ func (_c *MockKubernetesClient_GetSecret_Call) RunAndReturn(run func(ctx context
 }
 
 // List provides a mock function for the type MockKubernetesClient
-func (_mock *MockKubernetesClient) List(ctx context.Context, opts model.ListOptions) (*unstructured.UnstructuredList, error) {
+func (_mock *MockKubernetesClient) List(ctx context.Context, opts kube.ListOptions) (*unstructured.UnstructuredList, error) {
 	ret := _mock.Called(ctx, opts)
 
 	if len(ret) == 0 {
@@ -634,17 +634,17 @@ func (_mock *MockKubernetesClient) List(ctx context.Context, opts model.ListOpti
 
 	var r0 *unstructured.UnstructuredList
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, model.ListOptions) (*unstructured.UnstructuredList, error)); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, kube.ListOptions) (*unstructured.UnstructuredList, error)); ok {
 		return returnFunc(ctx, opts)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, model.ListOptions) *unstructured.UnstructuredList); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, kube.ListOptions) *unstructured.UnstructuredList); ok {
 		r0 = returnFunc(ctx, opts)
 	} else {
 		if ret.Get(0) != nil {
 			r0 = ret.Get(0).(*unstructured.UnstructuredList)
 		}
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, model.ListOptions) error); ok {
+	if returnFunc, ok := ret.Get(1).(func(context.Context, kube.ListOptions) error); ok {
 		r1 = returnFunc(ctx, opts)
 	} else {
 		r1 = ret.Error(1)
@@ -659,20 +659,20 @@ type MockKubernetesClient_List_Call struct {
 
 // List is a helper method to define mock.On call
 //   - ctx context.Context
-//   - opts model.ListOptions
+//   - opts kube.ListOptions
 func (_e *MockKubernetesClient_Expecter) List(ctx any, opts any) *MockKubernetesClient_List_Call {
 	return &MockKubernetesClient_List_Call{Call: _e.mock.On("List", ctx, opts)}
 }
 
-func (_c *MockKubernetesClient_List_Call) Run(run func(ctx context.Context, opts model.ListOptions)) *MockKubernetesClient_List_Call {
+func (_c *MockKubernetesClient_List_Call) Run(run func(ctx context.Context, opts kube.ListOptions)) *MockKubernetesClient_List_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 model.ListOptions
+		var arg1 kube.ListOptions
 		if args[1] != nil {
-			arg1 = args[1].(model.ListOptions)
+			arg1 = args[1].(kube.ListOptions)
 		}
 		run(
 			arg0,
@@ -687,7 +687,7 @@ func (_c *MockKubernetesClient_List_Call) Return(unstructuredList *unstructured.
 	return _c
 }
 
-func (_c *MockKubernetesClient_List_Call) RunAndReturn(run func(ctx context.Context, opts model.ListOptions) (*unstructured.UnstructuredList, error)) *MockKubernetesClient_List_Call {
+func (_c *MockKubernetesClient_List_Call) RunAndReturn(run func(ctx context.Context, opts kube.ListOptions) (*unstructured.UnstructuredList, error)) *MockKubernetesClient_List_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -767,7 +767,7 @@ func (_c *MockKubernetesClient_ListPods_Call) RunAndReturn(run func(ctx context.
 }
 
 // Patch provides a mock function for the type MockKubernetesClient
-func (_mock *MockKubernetesClient) Patch(ctx context.Context, ref model.ResourceRef, patches []model.K8sPatch) error {
+func (_mock *MockKubernetesClient) Patch(ctx context.Context, ref kube.ResourceRef, patches []kube.PatchOp) error {
 	ret := _mock.Called(ctx, ref, patches)
 
 	if len(ret) == 0 {
@@ -775,7 +775,7 @@ func (_mock *MockKubernetesClient) Patch(ctx context.Context, ref model.Resource
 	}
 
 	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, model.ResourceRef, []model.K8sPatch) error); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, kube.ResourceRef, []kube.PatchOp) error); ok {
 		r0 = returnFunc(ctx, ref, patches)
 	} else {
 		r0 = ret.Error(0)
@@ -790,25 +790,25 @@ type MockKubernetesClient_Patch_Call struct {
 
 // Patch is a helper method to define mock.On call
 //   - ctx context.Context
-//   - ref model.ResourceRef
-//   - patches []model.K8sPatch
+//   - ref kube.ResourceRef
+//   - patches []kube.PatchOp
 func (_e *MockKubernetesClient_Expecter) Patch(ctx any, ref any, patches any) *MockKubernetesClient_Patch_Call {
 	return &MockKubernetesClient_Patch_Call{Call: _e.mock.On("Patch", ctx, ref, patches)}
 }
 
-func (_c *MockKubernetesClient_Patch_Call) Run(run func(ctx context.Context, ref model.ResourceRef, patches []model.K8sPatch)) *MockKubernetesClient_Patch_Call {
+func (_c *MockKubernetesClient_Patch_Call) Run(run func(ctx context.Context, ref kube.ResourceRef, patches []kube.PatchOp)) *MockKubernetesClient_Patch_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 model.ResourceRef
+		var arg1 kube.ResourceRef
 		if args[1] != nil {
-			arg1 = args[1].(model.ResourceRef)
+			arg1 = args[1].(kube.ResourceRef)
 		}
-		var arg2 []model.K8sPatch
+		var arg2 []kube.PatchOp
 		if args[2] != nil {
-			arg2 = args[2].([]model.K8sPatch)
+			arg2 = args[2].([]kube.PatchOp)
 		}
 		run(
 			arg0,
@@ -824,7 +824,7 @@ func (_c *MockKubernetesClient_Patch_Call) Return(err error) *MockKubernetesClie
 	return _c
 }
 
-func (_c *MockKubernetesClient_Patch_Call) RunAndReturn(run func(ctx context.Context, ref model.ResourceRef, patches []model.K8sPatch) error) *MockKubernetesClient_Patch_Call {
+func (_c *MockKubernetesClient_Patch_Call) RunAndReturn(run func(ctx context.Context, ref kube.ResourceRef, patches []kube.PatchOp) error) *MockKubernetesClient_Patch_Call {
 	_c.Call.Return(run)
 	return _c
 }

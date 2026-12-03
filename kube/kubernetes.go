@@ -23,7 +23,6 @@ import (
 	"k8s.io/client-go/tools/clientcmd"
 
 	"github.com/codesphere-cloud/managed-services-lib/client"
-	"github.com/codesphere-cloud/managed-services-lib/model"
 )
 
 // KubernetesClient defines the interface for Kubernetes operations.
@@ -31,13 +30,13 @@ import (
 //go:generate go tool mockery
 type KubernetesClient interface {
 	// Create creates a new resource.
-	Create(ctx context.Context, api model.APIResource, namespace string, obj *unstructured.Unstructured) (*unstructured.Unstructured, error)
+	Create(ctx context.Context, api APIResource, namespace string, obj *unstructured.Unstructured) (*unstructured.Unstructured, error)
 
 	// Get retrieves a resource by reference.
-	Get(ctx context.Context, ref model.ResourceRef) (*unstructured.Unstructured, error)
+	Get(ctx context.Context, ref ResourceRef) (*unstructured.Unstructured, error)
 
 	// List lists resources matching the options.
-	List(ctx context.Context, opts model.ListOptions) (*unstructured.UnstructuredList, error)
+	List(ctx context.Context, opts ListOptions) (*unstructured.UnstructuredList, error)
 
 	// GetJob retrieves a Job as a typed object. Prefer it over Get for Jobs.
 	GetJob(ctx context.Context, namespace, name string) (*batchv1.Job, error)
@@ -46,10 +45,10 @@ type KubernetesClient interface {
 	ListPods(ctx context.Context, namespace, labelSelector string) ([]corev1.Pod, error)
 
 	// Patch patches a resource with JSON patches.
-	Patch(ctx context.Context, ref model.ResourceRef, patches []model.K8sPatch) error
+	Patch(ctx context.Context, ref ResourceRef, patches []PatchOp) error
 
 	// Delete deletes a resource by reference.
-	Delete(ctx context.Context, ref model.ResourceRef) error
+	Delete(ctx context.Context, ref ResourceRef) error
 
 	// GetPodLogs retrieves logs from a pod.
 	GetPodLogs(ctx context.Context, namespace, podName, container string, tailLines int64) (string, error)
@@ -129,7 +128,7 @@ func NewKubernetesClientFromConfig(config *rest.Config) (KubernetesClient, error
 	}, nil
 }
 
-func (c *kubernetesClientImpl) Create(ctx context.Context, api model.APIResource, namespace string, obj *unstructured.Unstructured) (*unstructured.Unstructured, error) {
+func (c *kubernetesClientImpl) Create(ctx context.Context, api APIResource, namespace string, obj *unstructured.Unstructured) (*unstructured.Unstructured, error) {
 	gvr := toGVR(api)
 	var result *unstructured.Unstructured
 	var err error
@@ -146,7 +145,7 @@ func (c *kubernetesClientImpl) Create(ctx context.Context, api model.APIResource
 	return result, nil
 }
 
-func (c *kubernetesClientImpl) Get(ctx context.Context, ref model.ResourceRef) (*unstructured.Unstructured, error) {
+func (c *kubernetesClientImpl) Get(ctx context.Context, ref ResourceRef) (*unstructured.Unstructured, error) {
 	gvr := toGVR(ref.APIResource)
 	var result *unstructured.Unstructured
 	var err error
@@ -163,7 +162,7 @@ func (c *kubernetesClientImpl) Get(ctx context.Context, ref model.ResourceRef) (
 	return result, nil
 }
 
-func (c *kubernetesClientImpl) List(ctx context.Context, opts model.ListOptions) (*unstructured.UnstructuredList, error) {
+func (c *kubernetesClientImpl) List(ctx context.Context, opts ListOptions) (*unstructured.UnstructuredList, error) {
 	gvr := toGVR(opts.APIResource)
 	listOpts := metav1.ListOptions{
 		LabelSelector: opts.LabelSelector,
@@ -201,7 +200,7 @@ func (c *kubernetesClientImpl) ListPods(ctx context.Context, namespace, labelSel
 	return result.Items, nil
 }
 
-func (c *kubernetesClientImpl) Patch(ctx context.Context, ref model.ResourceRef, patches []model.K8sPatch) error {
+func (c *kubernetesClientImpl) Patch(ctx context.Context, ref ResourceRef, patches []PatchOp) error {
 	gvr := toGVR(ref.APIResource)
 	patchData, err := json.Marshal(patches)
 	if err != nil {
@@ -217,7 +216,7 @@ func (c *kubernetesClientImpl) Patch(ctx context.Context, ref model.ResourceRef,
 	return wrapK8sError(err)
 }
 
-func (c *kubernetesClientImpl) Delete(ctx context.Context, ref model.ResourceRef) error {
+func (c *kubernetesClientImpl) Delete(ctx context.Context, ref ResourceRef) error {
 	gvr := toGVR(ref.APIResource)
 	var err error
 
@@ -264,7 +263,7 @@ func (c *kubernetesClientImpl) DeleteSecret(ctx context.Context, namespace, name
 	return wrapK8sError(err)
 }
 
-func toGVR(api model.APIResource) schema.GroupVersionResource {
+func toGVR(api APIResource) schema.GroupVersionResource {
 	return schema.GroupVersionResource{
 		Group:    api.Group,
 		Version:  api.Version,

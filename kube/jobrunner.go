@@ -18,7 +18,6 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 
 	"github.com/codesphere-cloud/managed-services-lib/client"
-	"github.com/codesphere-cloud/managed-services-lib/model"
 )
 
 // Defaults applied to a JobSpec when the corresponding field is left zero. A
@@ -143,7 +142,7 @@ func (r JobRunner) Run(ctx context.Context, namespace string, spec JobSpec) erro
 		return fmt.Errorf("building job %s: %w", spec.Name, err)
 	}
 
-	created, err := r.kube.Create(ctx, model.JobAPI, namespace, job)
+	created, err := r.kube.Create(ctx, JobAPI, namespace, job)
 	if err != nil {
 		if errors.Is(err, client.ErrResourceConflict) {
 			// Job already dispatched; its Secret already exists too. No-op.
@@ -195,7 +194,7 @@ func (r JobRunner) State(ctx context.Context, namespace, name string) (JobState,
 // Delete removes the named Job and its credentials Secret. Resources that no
 // longer exist are not an error, so Delete is safe to call unconditionally.
 func (r JobRunner) Delete(ctx context.Context, namespace, name string) error {
-	if err := r.kube.Delete(ctx, model.ResourceRef{APIResource: model.JobAPI, Namespace: namespace, Name: name}); err != nil &&
+	if err := r.kube.Delete(ctx, ResourceRef{APIResource: JobAPI, Namespace: namespace, Name: name}); err != nil &&
 		!errors.Is(err, client.ErrResourceNotFound) {
 		return fmt.Errorf("deleting job %s: %w", name, err)
 	}
@@ -229,8 +228,8 @@ func (r JobRunner) adoptSecret(ctx context.Context, namespace, name string, jobU
 		Name:       name,
 		UID:        jobUID,
 	}}
-	_ = r.kube.Patch(ctx, model.ResourceRef{APIResource: model.SecretAPI, Namespace: namespace, Name: name},
-		[]model.K8sPatch{{Op: "add", Path: "/metadata/ownerReferences", Value: owner}})
+	_ = r.kube.Patch(ctx, ResourceRef{APIResource: SecretAPI, Namespace: namespace, Name: name},
+		[]PatchOp{{Op: "add", Path: "/metadata/ownerReferences", Value: owner}})
 }
 
 // failureReason returns the Job's failure condition message, enriched with the

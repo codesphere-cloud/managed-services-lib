@@ -21,7 +21,6 @@ import (
 	"github.com/codesphere-cloud/managed-services-lib/client"
 	"github.com/codesphere-cloud/managed-services-lib/kube"
 	"github.com/codesphere-cloud/managed-services-lib/kube/mocks"
-	"github.com/codesphere-cloud/managed-services-lib/model"
 )
 
 func toUnstructured(obj interface{}) *unstructured.Unstructured {
@@ -88,7 +87,7 @@ var _ = Describe("JobRunner", func() {
 			k8s.On("CreateSecret", mock.Anything, "jobs-ns", mock.Anything).
 				Run(func(a mock.Arguments) { createdSecret = a.Get(2).(*corev1.Secret) }).
 				Return(&corev1.Secret{}, nil)
-			k8s.On("Create", mock.Anything, model.JobAPI, "jobs-ns", mock.Anything).
+			k8s.On("Create", mock.Anything, kube.JobAPI, "jobs-ns", mock.Anything).
 				Run(func(a mock.Arguments) { createdJob = a.Get(3).(*unstructured.Unstructured) }).
 				Return(created, nil)
 			k8s.On("Patch", mock.Anything, mock.Anything, mock.Anything).Return(nil)
@@ -128,7 +127,7 @@ var _ = Describe("JobRunner", func() {
 			created.SetUID("job-uid-123")
 
 			k8s.On("CreateSecret", mock.Anything, "jobs-ns", mock.Anything).Return(&corev1.Secret{}, nil)
-			k8s.On("Create", mock.Anything, model.JobAPI, "jobs-ns", mock.Anything).
+			k8s.On("Create", mock.Anything, kube.JobAPI, "jobs-ns", mock.Anything).
 				Run(func(a mock.Arguments) { createdJob = a.Get(3).(*unstructured.Unstructured) }).
 				Return(created, nil)
 			k8s.On("Patch", mock.Anything, mock.Anything, mock.Anything).Return(nil)
@@ -140,22 +139,22 @@ var _ = Describe("JobRunner", func() {
 		})
 
 		It("adopts the secret under the created job for garbage collection", func() {
-			var ref model.ResourceRef
-			var patches []model.K8sPatch
+			var ref kube.ResourceRef
+			var patches []kube.PatchOp
 			created := toUnstructured(&batchv1.Job{ObjectMeta: metav1.ObjectMeta{Name: spec.Name}})
 			created.SetUID("job-uid-123")
 
 			k8s.On("CreateSecret", mock.Anything, mock.Anything, mock.Anything).Return(&corev1.Secret{}, nil)
-			k8s.On("Create", mock.Anything, model.JobAPI, mock.Anything, mock.Anything).Return(created, nil)
+			k8s.On("Create", mock.Anything, kube.JobAPI, mock.Anything, mock.Anything).Return(created, nil)
 			k8s.On("Patch", mock.Anything, mock.Anything, mock.Anything).
 				Run(func(a mock.Arguments) {
-					ref = a.Get(1).(model.ResourceRef)
-					patches = a.Get(2).([]model.K8sPatch)
+					ref = a.Get(1).(kube.ResourceRef)
+					patches = a.Get(2).([]kube.PatchOp)
 				}).Return(nil)
 
 			Expect(runner.Run(ctx, "jobs-ns", spec)).To(Succeed())
 
-			Expect(ref.APIResource).To(Equal(model.SecretAPI))
+			Expect(ref.APIResource).To(Equal(kube.SecretAPI))
 			Expect(ref.Name).To(Equal("s3-backup-x"))
 			Expect(patches).To(HaveLen(1))
 			owners := patches[0].Value.([]metav1.OwnerReference)
@@ -165,7 +164,7 @@ var _ = Describe("JobRunner", func() {
 
 		It("is a no-op if the job already exists", func() {
 			k8s.On("CreateSecret", mock.Anything, mock.Anything, mock.Anything).Return(&corev1.Secret{}, nil)
-			k8s.On("Create", mock.Anything, model.JobAPI, mock.Anything, mock.Anything).
+			k8s.On("Create", mock.Anything, kube.JobAPI, mock.Anything, mock.Anything).
 				Return(nil, client.ErrResourceConflict)
 			// No Patch: adoption is skipped when the job was not freshly created.
 
@@ -176,7 +175,7 @@ var _ = Describe("JobRunner", func() {
 		It("creates no secret when the spec has none", func() {
 			spec.Secrets = nil
 			created := toUnstructured(&batchv1.Job{ObjectMeta: metav1.ObjectMeta{Name: spec.Name}})
-			k8s.On("Create", mock.Anything, model.JobAPI, mock.Anything, mock.Anything).Return(created, nil)
+			k8s.On("Create", mock.Anything, kube.JobAPI, mock.Anything, mock.Anything).Return(created, nil)
 
 			Expect(runner.Run(ctx, "jobs-ns", spec)).To(Succeed())
 			k8s.AssertNotCalled(GinkgoT(), "CreateSecret", mock.Anything, mock.Anything, mock.Anything)
@@ -285,8 +284,8 @@ var _ = Describe("JobRunner", func() {
 		It("deletes the job and its secret", func() {
 			var deletedJob bool
 			var deletedSecret string
-			k8s.On("Delete", mock.Anything, mock.MatchedBy(func(r model.ResourceRef) bool {
-				return r.APIResource == model.JobAPI
+			k8s.On("Delete", mock.Anything, mock.MatchedBy(func(r kube.ResourceRef) bool {
+				return r.APIResource == kube.JobAPI
 			})).Run(func(mock.Arguments) { deletedJob = true }).Return(nil)
 			k8s.On("DeleteSecret", mock.Anything, "jobs-ns", mock.Anything).
 				Run(func(a mock.Arguments) { deletedSecret = a.Get(2).(string) }).Return(nil)
@@ -314,7 +313,7 @@ var _ = Describe("JobRunner", func() {
 			k8s.On("CreateSecret", mock.Anything, mock.Anything, mock.Anything).
 				Run(func(mock.Arguments) { calls = append(calls, "create-secret") }).Return(&corev1.Secret{}, nil)
 			created := toUnstructured(&batchv1.Job{ObjectMeta: metav1.ObjectMeta{Name: spec.Name}})
-			k8s.On("Create", mock.Anything, model.JobAPI, mock.Anything, mock.Anything).
+			k8s.On("Create", mock.Anything, kube.JobAPI, mock.Anything, mock.Anything).
 				Run(func(mock.Arguments) { calls = append(calls, "create-job") }).Return(created, nil)
 			k8s.On("Patch", mock.Anything, mock.Anything, mock.Anything).Return(nil)
 
