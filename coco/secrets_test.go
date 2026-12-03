@@ -4,27 +4,46 @@
 package coco_test
 
 import (
+	"context"
+	"errors"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/stretchr/testify/mock"
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/util/intstr"
 
+	"github.com/codesphere-cloud/managed-services-lib/client"
+	"github.com/codesphere-cloud/managed-services-lib/client/mocks"
 	"github.com/codesphere-cloud/managed-services-lib/coco"
 	"github.com/codesphere-cloud/managed-services-lib/model"
+	"github.com/codesphere-cloud/managed-services-lib/provider"
 )
 
 const workloadID = "00000000-0000-4000-8000-000000000001"
 
-var _ = Describe("SecretObjects", func() {
+var errBoom = errors.New("boom")
+
+var _ = Describe("ApplySecrets", func() {
 	var (
+		ctx     context.Context
+		kube    *mocks.MockKubernetesClient
 		config  coco.Config
 		secrets coco.Secrets
+		created []model.APIResource
+		objs    syncerObjects
 	)
 
 	BeforeEach(func() {
+		ctx = context.Background()
+		kube = mocks.NewMockKubernetesClient(GinkgoT())
+		created = nil
+		objs = syncerObjects{}
 		config = coco.Config{VHSMURL: "https://vhsm.example.com", SecretSyncImage: "registry.example.com/secret-sync:1"}
 		secrets = coco.Secrets{
 			WorkloadID:       workloadID,
@@ -53,14 +72,26 @@ var _ = Describe("SecretObjects", func() {
 		}
 	})
 
-	syncer := func() syncerObjects {
-		objs, err := config.SecretObjects(secrets)
-		Expect(err).NotTo(HaveOccurred())
-		return toSyncerObjects(objs)
+	recordCreates := func(failOn *model.APIResource) {
+		kube.EXPECT().Create(ctx, mock.Anything, "ms-ns", mock.Anything).RunAndReturn(
+			func(_ context.Context, api model.APIResource, _ string, u *unstructured.Unstructured) (*unstructured.Unstructured, error) {
+				if failOn != nil && api == *failOn {
+					return nil, errBoom
+				}
+				created = append(created, api)
+				objs.add(api, u)
+				return u, nil
+			})
+	}
+
+	apply := func() {
+		recordCreates(nil)
+		Expect(config.ApplySecrets(ctx, kube, secrets)).To(Succeed())
 	}
 
 	It("declares which vHSM secrets go into which Secrets", func() {
-		Expect(syncer().Deployment.Spec.Template.Annotations[coco.SecretSyncAnnotation]).To(MatchJSON(`{
+		apply()
+		Expect(objs.Deployment.Spec.Template.Annotations[coco.SecretSyncAnnotation]).To(MatchJSON(`{
 			"apiVersion": "dyneemes.enclaive.io/v1alpha1",
 			"vHSM": {"address": "https://vhsm.example.com", "authMount": "userpass", "namespace": "rg-42"},
 			"refreshInterval": "10s",
@@ -89,8 +120,7 @@ var _ = Describe("SecretObjects", func() {
 		func(v coco.SecretValue) {
 			secrets.Secrets[0].Data["password"] = v
 
-			_, err := config.SecretObjects(secrets)
-			Expect(err).To(HaveOccurred())
+			Expect(config.ApplySecrets(ctx, kube, secrets)).To(MatchError(provider.ErrInvalidArgument))
 		},
 		Entry("neither", coco.SecretValue{}),
 		Entry("both", coco.SecretValue{Literal: new("x"), VHSMPath: "x"}),
@@ -101,8 +131,7 @@ var _ = Describe("SecretObjects", func() {
 		func(clear func(*coco.Config, *coco.Secrets)) {
 			clear(&config, &secrets)
 
-			_, err := config.SecretObjects(secrets)
-			Expect(err).To(HaveOccurred())
+			Expect(config.ApplySecrets(ctx, kube, secrets)).To(MatchError(provider.ErrInvalidArgument))
 		},
 		Entry("workload ID", func(_ *coco.Config, s *coco.Secrets) { s.WorkloadID = "" }),
 		Entry("vHSM URL", func(c *coco.Config, _ *coco.Secrets) { c.VHSMURL = "" }),
@@ -112,17 +141,13 @@ var _ = Describe("SecretObjects", func() {
 	)
 
 	Describe("the syncer", func() {
-		var objs syncerObjects
-
 		meta := metav1.ObjectMeta{
 			Name:      "secret-sync-svc-1",
 			Namespace: "ms-ns",
 			Labels:    map[string]string{"managed-services.codesphere.com/id": "svc-1"},
 		}
 
-		BeforeEach(func() {
-			objs = syncer()
-		})
+		BeforeEach(apply)
 
 		It("gives the syncer its own service account", func() {
 			Expect(objs.ServiceAccount).To(Equal(&corev1.ServiceAccount{
@@ -203,35 +228,74 @@ var _ = Describe("SecretObjects", func() {
 			}))
 		})
 
-		It("does not share label maps between objects or with the caller", func() {
-			objs.ServiceAccount.Labels["x"] = "y"
-
-			Expect(objs.Role.Labels).NotTo(HaveKey("x"))
-			Expect(secrets.Labels).NotTo(HaveKey("x"))
-			Expect(secrets.Labels).NotTo(HaveKey("app"))
+		It("leaves the caller's labels alone", func() {
+			Expect(secrets.Labels).To(Equal(map[string]string{"managed-services.codesphere.com/id": "svc-1"}))
 		})
 	})
 
 	It("creates the syncer's objects in order", func() {
-		objs, err := config.SecretObjects(secrets)
-		Expect(err).NotTo(HaveOccurred())
+		apply()
 
-		var apis []model.APIResource
-		for _, o := range objs {
-			apis = append(apis, o.API)
-		}
-		Expect(apis).To(Equal([]model.APIResource{model.ServiceAccountAPI, model.RoleAPI, model.RoleBindingAPI, model.DeploymentAPI}))
+		Expect(created).To(Equal([]model.APIResource{model.ServiceAccountAPI, model.RoleAPI, model.RoleBindingAPI, model.DeploymentAPI}))
 	})
 
-	It("deletes every API it creates, the syncer first", func() {
-		objs, err := config.SecretObjects(secrets)
-		Expect(err).NotTo(HaveOccurred())
-
-		deletion := coco.SecretAPIsInDeletionOrder()
-		Expect(deletion[0]).To(Equal(model.DeploymentAPI))
-		for _, o := range objs {
-			Expect(deletion).To(ContainElement(o.API))
+	It("removes what it created when a create fails", func() {
+		recordCreates(&model.RoleBindingAPI)
+		for _, api := range []model.APIResource{model.DeploymentAPI, model.RoleBindingAPI, model.RoleAPI, model.ServiceAccountAPI} {
+			kube.EXPECT().Delete(ctx, model.ResourceRef{APIResource: api, Name: "secret-sync-svc-1", Namespace: "ms-ns"}).Return(nil).Once()
 		}
+		kube.EXPECT().DeleteSecret(ctx, "ms-ns", "svc-1-user").Return(nil).Once()
+		kube.EXPECT().DeleteSecret(ctx, "ms-ns", "svc-1-admin").Return(nil).Once()
+
+		Expect(config.ApplySecrets(ctx, kube, secrets)).To(MatchError(errBoom))
+	})
+})
+
+var _ = Describe("DeleteSecrets", func() {
+	var (
+		ctx     context.Context
+		kube    *mocks.MockKubernetesClient
+		deleted []string
+	)
+
+	BeforeEach(func() {
+		ctx = context.Background()
+		kube = mocks.NewMockKubernetesClient(GinkgoT())
+		deleted = nil
+	})
+
+	expectDeletes := func(err error) {
+		kube.EXPECT().Delete(ctx, mock.Anything).RunAndReturn(func(_ context.Context, ref model.ResourceRef) error {
+			Expect(ref.Name).To(Equal("secret-sync-svc-1"))
+			Expect(ref.Namespace).To(Equal("ms-ns"))
+			deleted = append(deleted, ref.Plural)
+			return err
+		})
+		kube.EXPECT().DeleteSecret(ctx, "ms-ns", "svc-1-user").RunAndReturn(func(context.Context, string, string) error {
+			deleted = append(deleted, "secret")
+			return err
+		})
+	}
+
+	It("stops the syncer first and deletes its Secrets last", func() {
+		expectDeletes(nil)
+
+		Expect(coco.DeleteSecrets(ctx, kube, "ms-ns", "secret-sync-svc-1", "svc-1-user")).To(Succeed())
+		Expect(deleted).To(Equal([]string{"deployments", "rolebindings", "roles", "serviceaccounts", "secret"}))
+	})
+
+	It("skips what is already gone", func() {
+		expectDeletes(client.ErrResourceNotFound)
+
+		Expect(coco.DeleteSecrets(ctx, kube, "ms-ns", "secret-sync-svc-1", "svc-1-user")).To(Succeed())
+	})
+
+	It("tries everything and reports every failure", func() {
+		expectDeletes(errBoom)
+
+		err := coco.DeleteSecrets(ctx, kube, "ms-ns", "secret-sync-svc-1", "svc-1-user")
+		Expect(err).To(MatchError(errBoom))
+		Expect(deleted).To(HaveLen(5))
 	})
 })
 
@@ -242,19 +306,23 @@ type syncerObjects struct {
 	Deployment     *appsv1.Deployment
 }
 
-func toSyncerObjects(objs []coco.Object) syncerObjects {
-	var s syncerObjects
-	for _, o := range objs {
-		switch obj := o.Object.(type) {
-		case *corev1.ServiceAccount:
-			s.ServiceAccount = obj
-		case *rbacv1.Role:
-			s.Role = obj
-		case *rbacv1.RoleBinding:
-			s.RoleBinding = obj
-		case *appsv1.Deployment:
-			s.Deployment = obj
-		}
+func (s *syncerObjects) add(api model.APIResource, u *unstructured.Unstructured) {
+	var obj any
+	switch api {
+	case model.ServiceAccountAPI:
+		s.ServiceAccount = &corev1.ServiceAccount{}
+		obj = s.ServiceAccount
+	case model.RoleAPI:
+		s.Role = &rbacv1.Role{}
+		obj = s.Role
+	case model.RoleBindingAPI:
+		s.RoleBinding = &rbacv1.RoleBinding{}
+		obj = s.RoleBinding
+	case model.DeploymentAPI:
+		s.Deployment = &appsv1.Deployment{}
+		obj = s.Deployment
+	default:
+		Fail("unexpected API " + api.Plural)
 	}
-	return s
+	Expect(runtime.DefaultUnstructuredConverter.FromUnstructured(u.Object, obj)).To(Succeed())
 }

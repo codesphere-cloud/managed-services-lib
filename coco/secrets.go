@@ -4,18 +4,21 @@
 package coco
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/labels"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/util/intstr"
 
+	"github.com/codesphere-cloud/managed-services-lib/client"
 	"github.com/codesphere-cloud/managed-services-lib/model"
 	"github.com/codesphere-cloud/managed-services-lib/provider"
 )
@@ -109,22 +112,68 @@ func (s Secrets) declaration(vhsmURL string) (string, error) {
 	return string(b), err
 }
 
-type Object struct {
-	API    model.APIResource
-	Object any
+// ApplySecrets starts syncing s from the vHSM. If it fails, it removes what it created.
+func (c Config) ApplySecrets(ctx context.Context, k client.KubernetesClient, s Secrets) error {
+	objs, err := c.secretObjects(s)
+	if err != nil {
+		return fmt.Errorf("%w: %w", provider.ErrInvalidArgument, err)
+	}
+	for _, o := range objs {
+		u, err := runtime.DefaultUnstructuredConverter.ToUnstructured(o.obj)
+		if err != nil {
+			return err
+		}
+		if _, err := k.Create(ctx, o.api, s.Namespace, &unstructured.Unstructured{Object: u}); err != nil {
+			err = fmt.Errorf("creating secret sync %s %s: %w", o.api.Plural, s.Name, err)
+			return errors.Join(err, DeleteSecrets(ctx, k, s.Namespace, s.Name, s.secretNames()...))
+		}
+	}
+	return nil
 }
 
-// The provider deletes, by Secrets.Name, every object any backend may have
-// created, so services outlive a backend switch. A running syncer writes its
-// Secrets again, so it goes first; delete the Secrets themselves last.
-func SecretAPIsInDeletionOrder() []model.APIResource {
-	return []model.APIResource{model.DeploymentAPI, model.RoleBindingAPI, model.RoleAPI, model.ServiceAccountAPI}
+// Deletes every object any sync backend may have created, so services outlive
+// a backend switch. A running syncer writes its Secrets again, so it goes first.
+var secretSyncAPIs = []model.APIResource{model.DeploymentAPI, model.RoleBindingAPI, model.RoleAPI, model.ServiceAccountAPI}
+
+// DeleteSecrets stops the sync that ApplySecrets started for Secrets.Name and
+// deletes the synced Secrets. Objects that are already gone are skipped.
+func DeleteSecrets(ctx context.Context, k client.KubernetesClient, namespace, name string, secretNames ...string) error {
+	var errs []error
+	for _, api := range secretSyncAPIs {
+		err := k.Delete(ctx, model.ResourceRef{APIResource: api, Name: name, Namespace: namespace})
+		if err != nil && !errors.Is(err, client.ErrResourceNotFound) {
+			errs = append(errs, fmt.Errorf("deleting secret sync %s %s: %w", api.Plural, name, err))
+		}
+	}
+	for _, secret := range secretNames {
+		err := k.DeleteSecret(ctx, namespace, secret)
+		if err != nil && !errors.Is(err, client.ErrResourceNotFound) {
+			errs = append(errs, fmt.Errorf("deleting secret %s: %w", secret, err))
+		}
+	}
+	return errors.Join(errs...)
 }
 
-// SecretObjects returns the objects that keep s in sync with the vHSM, in creation order.
-func (c Config) SecretObjects(s Secrets) ([]Object, error) {
-	if s.WorkloadID == "" || c.VHSMURL == "" || s.Namespace == "" || s.Name == "" || c.SecretSyncImage == "" {
-		return nil, errors.New("secret sync needs a workload ID, vHSM URL, namespace, name and image")
+func (s Secrets) secretNames() []string {
+	names := make([]string, len(s.Secrets))
+	for i, secret := range s.Secrets {
+		names[i] = secret.Name
+	}
+	return names
+}
+
+type object struct {
+	api model.APIResource
+	obj any
+}
+
+// In creation order.
+func (c Config) secretObjects(s Secrets) ([]object, error) {
+	if c.SecretSyncImage == "" {
+		return nil, errors.New("secret sync image not defined. Please contact the cluster administrator")
+	}
+	if s.WorkloadID == "" || c.VHSMURL == "" || s.Namespace == "" || s.Name == "" {
+		return nil, errors.New("secret sync needs a workload ID, vHSM URL, namespace and name")
 	}
 	decl, err := s.declaration(c.VHSMURL)
 	if err != nil {
@@ -132,11 +181,7 @@ func (c Config) SecretObjects(s Secrets) ([]Object, error) {
 	}
 
 	meta := func() metav1.ObjectMeta {
-		return metav1.ObjectMeta{Name: s.Name, Namespace: s.Namespace, Labels: maps.Clone(s.Labels)}
-	}
-	secretNames := make([]string, len(s.Secrets))
-	for i, secret := range s.Secrets {
-		secretNames[i] = secret.Name
+		return metav1.ObjectMeta{Name: s.Name, Namespace: s.Namespace, Labels: s.Labels}
 	}
 	selector := map[string]string{"app": s.Name}
 	podLabels := labels.Merge(s.Labels, selector)
@@ -148,7 +193,7 @@ func (c Config) SecretObjects(s Secrets) ([]Object, error) {
 	}
 	coreGroup := []string{""}
 
-	return []Object{
+	return []object{
 		{model.ServiceAccountAPI, &corev1.ServiceAccount{
 			TypeMeta:   metav1.TypeMeta{APIVersion: "v1", Kind: "ServiceAccount"},
 			ObjectMeta: meta(),
@@ -158,7 +203,7 @@ func (c Config) SecretObjects(s Secrets) ([]Object, error) {
 			ObjectMeta: meta(),
 			Rules: []rbacv1.PolicyRule{
 				{APIGroups: coreGroup, Resources: []string{"secrets"}, Verbs: []string{"create"}},
-				{APIGroups: coreGroup, Resources: []string{"secrets"}, ResourceNames: secretNames, Verbs: []string{"get", "update", "patch"}},
+				{APIGroups: coreGroup, Resources: []string{"secrets"}, ResourceNames: s.secretNames(), Verbs: []string{"get", "update", "patch"}},
 			},
 		}},
 		{model.RoleBindingAPI, &rbacv1.RoleBinding{
