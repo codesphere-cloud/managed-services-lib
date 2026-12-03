@@ -188,7 +188,9 @@ func (r JobRunner) State(ctx context.Context, namespace, name string) (JobState,
 // longer exist are not an error, so Delete is safe to call unconditionally.
 func (r JobRunner) Delete(ctx context.Context, namespace, name string) error {
 	meta := metav1.ObjectMeta{Namespace: namespace, Name: name}
-	if err := r.kube.Delete(ctx, &batchv1.Job{ObjectMeta: meta}); ctrlclient.IgnoreNotFound(err) != nil {
+	// The API server orphans a Job's pods unless told otherwise.
+	err := r.kube.Delete(ctx, &batchv1.Job{ObjectMeta: meta}, ctrlclient.PropagationPolicy(metav1.DeletePropagationBackground))
+	if ctrlclient.IgnoreNotFound(err) != nil {
 		return fmt.Errorf("deleting job %s: %w", name, err)
 	}
 	// The Secret is normally garbage-collected via its owner reference; delete it
