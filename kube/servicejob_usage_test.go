@@ -33,7 +33,7 @@ func runningJob(name, namespace string) *batchv1.Job {
 // three operations a provider actually runs as Jobs — take backup, delete
 // backup, and restore-on-create — plus polling and cleanup.
 var _ = Describe("Dispatching operations with ServiceJob + JobRunner", func() {
-	const namespace = "rg-7" // provider.NamespaceForTeam(7)
+	const namespace = "rg-7" // kube.NamespaceForTeam(7)
 
 	var (
 		ctx     context.Context
@@ -64,15 +64,16 @@ var _ = Describe("Dispatching operations with ServiceJob + JobRunner", func() {
 	It("TakeBackup: dispatches backup-<backupID>, labelled by service and backup", func() {
 		stubDispatch()
 
-		spec := kube.ServiceJobSpec(kube.ServiceJob{
+		spec := kube.ServiceJob{
 			Operation: kube.JobOpBackup,
 			MsID:      "svc-42",
 			Key:       "bkp-7", // the backup ID
-			Image:     "backup-image:1",
-			Command:   []string{"/backup"},
-			Env:       map[string]string{"BACKUP_STORE_ENDPOINT_URL": "https://s3.example.com"},
-			Secrets:   map[string]string{"BACKUP_STORE_SECRET_KEY": "shh"},
-			Labels:    map[string]string{kube.TeamIDLabel: "7"},
+		}.Spec(kube.JobSpec{
+			Image:   "backup-image:1",
+			Command: []string{"/backup"},
+			Env:     map[string]string{"BACKUP_STORE_ENDPOINT_URL": "https://s3.example.com"},
+			Secrets: map[string]string{"BACKUP_STORE_SECRET_KEY": "shh"},
+			Labels:  map[string]string{kube.TeamIDLabel: "7"},
 		})
 		Expect(runner.Run(ctx, namespace, spec)).To(Succeed())
 
@@ -85,13 +86,14 @@ var _ = Describe("Dispatching operations with ServiceJob + JobRunner", func() {
 	It("DeleteBackup: dispatches delete-backup-<backupID> with the same backup identity", func() {
 		stubDispatch()
 
-		spec := kube.ServiceJobSpec(kube.ServiceJob{
+		spec := kube.ServiceJob{
 			Operation: kube.JobOpDeleteBackup,
 			MsID:      "svc-42",
 			Key:       "bkp-7",
-			Image:     "backup-image:1",
-			Command:   []string{"/delete-backup"},
-			Secrets:   map[string]string{"BACKUP_STORE_SECRET_KEY": "shh"},
+		}.Spec(kube.JobSpec{
+			Image:   "backup-image:1",
+			Command: []string{"/delete-backup"},
+			Secrets: map[string]string{"BACKUP_STORE_SECRET_KEY": "shh"},
 		})
 		Expect(runner.Run(ctx, namespace, spec)).To(Succeed())
 
@@ -105,14 +107,15 @@ var _ = Describe("Dispatching operations with ServiceJob + JobRunner", func() {
 		stubDispatch()
 
 		// A provider's Create(params) builds this when params.recoverFrom is set.
-		spec := kube.ServiceJobSpec(kube.ServiceJob{
+		spec := kube.ServiceJob{
 			Operation: kube.JobOpRestore,
 			MsID:      "svc-42",
 			Key:       "svc-42", // whole-service op: keyed on the service, not a backup
-			Image:     "restore-image:1",
-			Command:   []string{"/restore"},
-			Env:       map[string]string{"SOURCE_BACKUP_ID": "bkp-7"},
-			Secrets:   map[string]string{"SOURCE_SECRET_KEY": "shh"},
+		}.Spec(kube.JobSpec{
+			Image:   "restore-image:1",
+			Command: []string{"/restore"},
+			Env:     map[string]string{"SOURCE_BACKUP_ID": "bkp-7"},
+			Secrets: map[string]string{"SOURCE_SECRET_KEY": "shh"},
 		})
 		Expect(runner.Run(ctx, namespace, spec)).To(Succeed())
 

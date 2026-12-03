@@ -186,11 +186,12 @@ server.Run()
 Some operations (backups, restores, migrations) are easier to run as one-shot Kubernetes Jobs, detached from the provider pod.
 
 - `kube.JobRunner` (`kube.NewJobRunner(k8s)`) — `Run` / `State` / `Delete` / `Replace` a one-shot Job, with an optional owned credentials Secret injected via `secretKeyRef`.
-- `kube.ServiceJob` / `ServiceJobSpec` — build a `JobSpec` with a consistent name (`<operation>-<key>`) and identity labels; `BackupStatusFromJob` / `OperationStatusFromJob` map a Job's state to a status.
+- `kube.ServiceJob` — its `Spec` names a `JobSpec` `<operation>-<key>` and adds the service's identity labels; `BackupStatusFromJob` maps a Job's state to the backup status.
 
 ```go
-spec := kube.ServiceJobSpec(kube.ServiceJob{
+spec := kube.ServiceJob{
 	Operation: kube.JobOpBackup, MsID: id, MsName: name, Key: backupID,
+}.Spec(kube.JobSpec{
 	Image: img, Command: []string{"/backup"},
 	Env: env, Secrets: secrets, // whatever your image reads
 	ImagePullSecrets: []string{"regcred"}, // for a private registry

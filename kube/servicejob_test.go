@@ -15,13 +15,14 @@ import (
 )
 
 var _ = Describe("Service job core", func() {
-	Describe("ServiceJobSpec", func() {
+	Describe("ServiceJob.Spec", func() {
 		It("names the job <operation>-<key> and always stamps the service label", func() {
-			spec := kube.ServiceJobSpec(kube.ServiceJob{
+			spec := kube.ServiceJob{
 				Operation: "something",
 				MsID:      "svc-42",
 				Key:       "svc-42",
-				Image:     "something:1",
+			}.Spec(kube.JobSpec{
+				Image: "something:1",
 			})
 
 			Expect(spec.Name).To(Equal("something-svc-42"))
@@ -32,20 +33,23 @@ var _ = Describe("Service job core", func() {
 		It("auto-stamps the key label for operations that have one", func() {
 			// Backup-family operations stamp the backup identity label from Key...
 			for _, op := range []string{kube.JobOpBackup, kube.JobOpDeleteBackup} {
-				spec := kube.ServiceJobSpec(kube.ServiceJob{Operation: op, MsID: "svc-42", Key: "bkp-7"})
+				spec := kube.ServiceJob{Operation: op, MsID: "svc-42", Key: "bkp-7"}.Spec(kube.JobSpec{})
 				Expect(spec.Labels).To(HaveKeyWithValue(kube.BackupIDLabel, "bkp-7"))
 			}
 
 			// ...operations without a registered label (restore, custom) do not.
 			for _, op := range []string{kube.JobOpRestore, "custom"} {
-				spec := kube.ServiceJobSpec(kube.ServiceJob{Operation: op, MsID: "svc-42", Key: "svc-42"})
+				spec := kube.ServiceJob{Operation: op, MsID: "svc-42", Key: "svc-42"}.Spec(kube.JobSpec{})
 				Expect(spec.Labels).NotTo(HaveKey(kube.BackupIDLabel))
 			}
 		})
 
 		It("lets caller labels ride along but never override identity labels", func() {
-			spec := kube.ServiceJobSpec(kube.ServiceJob{
-				Operation: kube.JobOpBackup, MsID: "svc-42", Key: "bkp-7",
+			spec := kube.ServiceJob{
+				Operation: kube.JobOpBackup,
+				MsID:      "svc-42",
+				Key:       "bkp-7",
+			}.Spec(kube.JobSpec{
 				Labels: map[string]string{
 					"custom":            "yes",
 					kube.ServiceIDLabel: "hijack",
@@ -60,9 +64,12 @@ var _ = Describe("Service job core", func() {
 
 		It("stamps the sanitized service name when set", func() {
 			name := "My Service"
-			spec := kube.ServiceJobSpec(kube.ServiceJob{
-				Operation: kube.JobOpBackup, MsID: "svc-42", Key: "bkp-7", MsName: &name,
-			})
+			spec := kube.ServiceJob{
+				Operation: kube.JobOpBackup,
+				MsID:      "svc-42",
+				Key:       "bkp-7",
+				MsName:    &name,
+			}.Spec(kube.JobSpec{})
 
 			Expect(spec.Labels).To(HaveKeyWithValue(kube.NameLabel, "My-Service"))
 		})
@@ -70,14 +77,21 @@ var _ = Describe("Service job core", func() {
 		It("omits the name label when the name is unset or has no usable characters", func() {
 			empty := "___"
 			for _, name := range []*string{nil, &empty} {
-				spec := kube.ServiceJobSpec(kube.ServiceJob{
-					Operation: kube.JobOpBackup, MsID: "svc-42", Key: "bkp-7", MsName: name,
-				})
+				spec := kube.ServiceJob{
+					Operation: kube.JobOpBackup,
+					MsID:      "svc-42",
+					Key:       "bkp-7",
+					MsName:    name,
+				}.Spec(kube.JobSpec{})
 				Expect(spec.Labels).NotTo(HaveKey(kube.NameLabel))
 
 				// A caller-set name label is dropped too, not kept as a fallback.
-				spec = kube.ServiceJobSpec(kube.ServiceJob{
-					Operation: kube.JobOpBackup, MsID: "svc-42", Key: "bkp-7", MsName: name,
+				spec = kube.ServiceJob{
+					Operation: kube.JobOpBackup,
+					MsID:      "svc-42",
+					Key:       "bkp-7",
+					MsName:    name,
+				}.Spec(kube.JobSpec{
 					Labels: map[string]string{kube.NameLabel: "hijack"},
 				})
 				Expect(spec.Labels).NotTo(HaveKey(kube.NameLabel))
@@ -86,8 +100,12 @@ var _ = Describe("Service job core", func() {
 
 		It("does not let caller labels override the name label", func() {
 			name := "my-service"
-			spec := kube.ServiceJobSpec(kube.ServiceJob{
-				Operation: kube.JobOpBackup, MsID: "svc-42", Key: "bkp-7", MsName: &name,
+			spec := kube.ServiceJob{
+				Operation: kube.JobOpBackup,
+				MsID:      "svc-42",
+				Key:       "bkp-7",
+				MsName:    &name,
+			}.Spec(kube.JobSpec{
 				Labels: map[string]string{kube.NameLabel: "hijack"},
 			})
 
@@ -95,8 +113,11 @@ var _ = Describe("Service job core", func() {
 		})
 
 		It("passes image pull secrets through", func() {
-			spec := kube.ServiceJobSpec(kube.ServiceJob{
-				Operation: kube.JobOpBackup, MsID: "svc-42", Key: "bkp-7",
+			spec := kube.ServiceJob{
+				Operation: kube.JobOpBackup,
+				MsID:      "svc-42",
+				Key:       "bkp-7",
+			}.Spec(kube.JobSpec{
 				ImagePullSecrets: []string{"regcred"},
 			})
 			Expect(spec.ImagePullSecrets).To(Equal([]string{"regcred"}))
@@ -113,52 +134,41 @@ var _ = Describe("Service job core", func() {
 					corev1.ResourceMemory: resource.MustParse("512Mi"),
 				},
 			}
-			spec := kube.ServiceJobSpec(kube.ServiceJob{
-				Operation: kube.JobOpBackup, MsID: "svc-42", Key: "bkp-7",
+			spec := kube.ServiceJob{
+				Operation: kube.JobOpBackup,
+				MsID:      "svc-42",
+				Key:       "bkp-7",
+			}.Spec(kube.JobSpec{
 				Resources: res,
 			})
 			Expect(spec.Resources).To(Equal(res))
 		})
 
-		It("leaves resources unset if not specified", func() {
-			spec := kube.ServiceJobSpec(kube.ServiceJob{
-				Operation: kube.JobOpBackup, MsID: "svc-42", Key: "bkp-7",
+		It("passes the rest of the spec through", func() {
+			backoff := int32(0)
+			spec := kube.ServiceJob{Operation: kube.JobOpRestore, MsID: "svc-42", Key: "svc-42"}.Spec(kube.JobSpec{
+				Name:         "ignored",
+				Args:         []string{"--full"},
+				Timeout:      2 * time.Hour,
+				TTL:          time.Minute,
+				BackoffLimit: &backoff,
 			})
+
+			Expect(spec.Name).To(Equal("restore-svc-42"))
+			Expect(spec.Args).To(Equal([]string{"--full"}))
+			Expect(spec.Timeout).To(Equal(2 * time.Hour))
+			Expect(spec.TTL).To(Equal(time.Minute))
+			Expect(spec.BackoffLimit).To(Equal(&backoff))
+		})
+
+		It("leaves resources unset if not specified", func() {
+			spec := kube.ServiceJob{
+				Operation: kube.JobOpBackup,
+				MsID:      "svc-42",
+				Key:       "bkp-7",
+			}.Spec(kube.JobSpec{})
 			Expect(spec.Resources.Requests).To(BeEmpty())
 			Expect(spec.Resources.Limits).To(BeEmpty())
-		})
-	})
-
-	Describe("OperationStatusFromJob", func() {
-		started := time.Date(2026, 7, 17, 10, 0, 0, 0, time.UTC)
-		finished := time.Date(2026, 7, 17, 10, 5, 0, 0, time.UTC)
-
-		It("maps a running job", func() {
-			s := kube.OperationStatusFromJob(kube.JobState{Phase: kube.JobRunning, StartedAt: &started})
-			Expect(s.Phase).To(Equal(kube.OperationPhaseRunning))
-			Expect(s.StartedAt).To(Equal("2026-07-17T10:00:00Z"))
-			Expect(s.Error).To(BeEmpty())
-		})
-
-		It("maps a succeeded job with timestamps", func() {
-			s := kube.OperationStatusFromJob(kube.JobState{
-				Phase: kube.JobSucceeded, StartedAt: &started, FinishedAt: &finished,
-			})
-			Expect(s.Phase).To(Equal(kube.OperationPhaseCompleted))
-			Expect(s.CompletedAt).To(Equal("2026-07-17T10:05:00Z"))
-		})
-
-		It("maps a failed job, carrying the reason into Error", func() {
-			s := kube.OperationStatusFromJob(kube.JobState{Phase: kube.JobFailed, Reason: "boom"})
-			Expect(s.Phase).To(Equal(kube.OperationPhaseFailed))
-			Expect(s.Error).To(Equal("boom"))
-		})
-
-		It("maps pending and not-found to pending", func() {
-			Expect(kube.OperationStatusFromJob(kube.JobState{Phase: kube.JobPending}).Phase).
-				To(Equal(kube.OperationPhasePending))
-			Expect(kube.OperationStatusFromJob(kube.JobState{Phase: kube.JobNotFound}).Phase).
-				To(Equal(kube.OperationPhasePending))
 		})
 	})
 })
