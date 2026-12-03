@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.16.0](https://github.com/codesphere-cloud/managed-services-lib/compare/v0.15.0...v0.16.0) (2026-12-03)
+
+
+### Features
+
+* **utilization:** Add prometheus client ([#61](https://github.com/codesphere-cloud/managed-services-lib/issues/61)) ([eb18254](https://github.com/codesphere-cloud/managed-services-lib/commit/eb1825422bd42784966c57835856e19478f34e67))
+
+
+### Bug Fixes
+
+* **test:** adopt mockery v3 ([#62](https://github.com/codesphere-cloud/managed-services-lib/issues/62)) ([374dbdb](https://github.com/codesphere-cloud/managed-services-lib/commit/374dbdb8902606ffcb3cfe54bb045350bc12ed15))
+
 ## [0.15.0](https://github.com/codesphere-cloud/managed-services-lib/compare/v0.14.0...v0.15.0) (2026-11-20)
 
 
