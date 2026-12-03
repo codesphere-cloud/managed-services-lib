@@ -98,7 +98,7 @@ func (c *prometheusClient) StorageUsedMiBMatching(ctx context.Context, patterns 
 func (c *prometheusClient) queryStorageUsedMiB(ctx context.Context, pattern string, owner func(string, string) (ServiceLocation, bool, error)) (map[ServiceLocation]float64, error) {
 	u, err := url.Parse(c.url)
 	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") || u.RawQuery != "" || u.Fragment != "" {
-		return nil, fmt.Errorf("invalid Prometheus URL %q", c.url)
+		return nil, errors.New("invalid Prometheus URL")
 	}
 	u.Path = strings.TrimRight(u.Path, "/") + "/api/v1/query"
 	u.RawPath = ""
