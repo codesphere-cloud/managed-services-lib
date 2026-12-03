@@ -15,7 +15,10 @@ import (
 	"github.com/gin-gonic/gin"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/stretchr/testify/mock"
 
+	"github.com/codesphere-cloud/managed-services-lib/client"
+	"github.com/codesphere-cloud/managed-services-lib/client/mocks"
 	"github.com/codesphere-cloud/managed-services-lib/model"
 	"github.com/codesphere-cloud/managed-services-lib/provider"
 )
@@ -61,6 +64,7 @@ type fakeProvider struct {
 	maintained     []model.ServiceID
 	maintenanceErr error
 	status         map[model.ServiceID]model.ServiceStatus[fakeParams, fakeConfig, fakeDetails]
+	statusFunc     func(context.Context, []model.ServiceID) (map[model.ServiceID]model.ServiceStatus[fakeParams, fakeConfig, fakeDetails], error)
 }
 
 func (f *fakeProvider) Create(_ context.Context, req createCall) error {
@@ -72,7 +76,10 @@ func (f *fakeProvider) List(_ context.Context) ([]model.ServiceID, error) {
 	return []model.ServiceID{"svc-1", "svc-2"}, nil
 }
 
-func (f *fakeProvider) GetStatus(_ context.Context, _ []model.ServiceID) (map[model.ServiceID]model.ServiceStatus[fakeParams, fakeConfig, fakeDetails], error) {
+func (f *fakeProvider) GetStatus(ctx context.Context, ids []model.ServiceID) (map[model.ServiceID]model.ServiceStatus[fakeParams, fakeConfig, fakeDetails], error) {
+	if f.statusFunc != nil {
+		return f.statusFunc(ctx, ids)
+	}
 	return f.status, nil
 }
 
@@ -468,6 +475,38 @@ var _ = Describe("Routes", func() {
 			Expect(json.Unmarshal(w.Body.Bytes(), &got)).To(Succeed())
 			Expect(string(got["svc-1"]["conditions"])).To(MatchJSON(`{"health":{"status":"degraded","message":"1 of 3 replicas down"}}`))
 			Expect(string(got["svc-1"]["utilization"])).To(MatchJSON(`{"storage":512}`))
+		})
+
+		It("reports Prometheus storage for existing services without adding missing ones", func() {
+			prometheus := mocks.NewMockPrometheusClient(GinkgoT())
+			prometheus.EXPECT().StorageUsedMiB(mock.Anything, map[client.ServiceLocation][]string{
+				{Namespace: "rg-1", ID: "svc-1"}:   {"data-svc-1-0"},
+				{Namespace: "rg-1", ID: "missing"}: {"data-missing-0"},
+			}).Return(map[client.ServiceLocation]float64{
+				{Namespace: "rg-1", ID: "svc-1"}:   5,
+				{Namespace: "rg-1", ID: "missing"}: 1,
+			}, nil).Once()
+			p.statusFunc = func(ctx context.Context, ids []model.ServiceID) (map[model.ServiceID]model.ServiceStatus[fakeParams, fakeConfig, fakeDetails], error) {
+				pvcs := make(map[client.ServiceLocation][]string, len(ids))
+				for _, id := range ids {
+					pvcs[client.ServiceLocation{Namespace: "rg-1", ID: id}] = []string{"data-" + string(id) + "-0"}
+				}
+				used, err := prometheus.StorageUsedMiB(ctx, pvcs)
+				Expect(err).NotTo(HaveOccurred())
+				status := provider.NewServiceStatus(fakeParams{}, fakeConfig{}, fakeDetails{}, nil, nil, nil)
+				if value, ok := used[client.ServiceLocation{Namespace: "rg-1", ID: "svc-1"}]; ok {
+					status.Utilization = map[string]float64{"storage": value}
+				}
+				return map[model.ServiceID]model.ServiceStatus[fakeParams, fakeConfig, fakeDetails]{"svc-1": status}, nil
+			}
+
+			w := do(http.MethodGet, "/api/v1/fake?id=svc-1&id=missing", "")
+
+			Expect(w.Code).To(Equal(http.StatusOK))
+			var got map[string]map[string]json.RawMessage
+			Expect(json.Unmarshal(w.Body.Bytes(), &got)).To(Succeed())
+			Expect(got).To(HaveLen(1))
+			Expect(string(got["svc-1"]["utilization"])).To(MatchJSON(`{"storage":5}`))
 		})
 
 		It("reports the version set by the provider at the top level of the status response", func() {
