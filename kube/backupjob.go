@@ -1,10 +1,9 @@
 // Copyright (c) Codesphere Inc.
 // SPDX-License-Identifier: Apache-2.0
 
-package provider
+package kube
 
 import (
-	"github.com/codesphere-cloud/managed-services-lib/client"
 	"github.com/codesphere-cloud/managed-services-lib/model"
 )
 
@@ -19,9 +18,9 @@ func DeleteBackupJobName(backupID model.BackupId) string {
 }
 
 // BackupStatusFromJob maps a Job snapshot to the backup status contract.
-func BackupStatusFromJob(s client.JobState) model.BackupStatus {
-	status := model.BackupStatus{Exists: s.Phase == client.JobSucceeded}
-	if s.Phase == client.JobFailed {
+func BackupStatusFromJob(s JobState) model.BackupStatus {
+	status := model.BackupStatus{Exists: s.Phase == JobSucceeded}
+	if s.Phase == JobFailed {
 		status.Error = s.Reason
 	}
 	return status

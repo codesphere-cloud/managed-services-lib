@@ -1,7 +1,7 @@
 // Copyright (c) Codesphere Inc.
 // SPDX-License-Identifier: Apache-2.0
 
-package provider_test
+package kube_test
 
 import (
 	"context"
@@ -15,10 +15,9 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
-	"github.com/codesphere-cloud/managed-services-lib/client"
-	"github.com/codesphere-cloud/managed-services-lib/client/mocks"
+	"github.com/codesphere-cloud/managed-services-lib/kube"
+	"github.com/codesphere-cloud/managed-services-lib/kube/mocks"
 	"github.com/codesphere-cloud/managed-services-lib/model"
-	"github.com/codesphere-cloud/managed-services-lib/provider"
 )
 
 func runningJob(name, namespace string) *batchv1.Job {
@@ -31,7 +30,7 @@ func runningJob(name, namespace string) *batchv1.Job {
 
 // This suite is a worked example of how a provider dispatches detached work:
 // build the spec with ServiceJob (which applies the naming + label conventions),
-// then Run/State/Delete it through Base.Jobs (a client.JobRunner). It covers the
+// then Run/State/Delete it through Base.Jobs (a kube.JobRunner). It covers the
 // three operations a provider actually runs as Jobs — take backup, delete
 // backup, and restore-on-create — plus polling and cleanup.
 var _ = Describe("Dispatching operations with ServiceJob + JobRunner", func() {
@@ -39,26 +38,26 @@ var _ = Describe("Dispatching operations with ServiceJob + JobRunner", func() {
 
 	var (
 		ctx     context.Context
-		kube    *mocks.MockKubernetesClient
-		runner  client.JobRunner
+		k8s     *mocks.MockKubernetesClient
+		runner  kube.JobRunner
 		created *unstructured.Unstructured
 	)
 
 	BeforeEach(func() {
 		ctx = context.Background()
-		kube = new(mocks.MockKubernetesClient)
-		runner = client.NewJobRunner(kube)
+		k8s = new(mocks.MockKubernetesClient)
+		runner = kube.NewJobRunner(k8s)
 		created = nil
 	})
 
 	// stubDispatch stubs the create path (owned secret -> job -> adopt) and
 	// captures the Job object that reaches the cluster.
 	stubDispatch := func() {
-		kube.On("CreateSecret", mock.Anything, mock.Anything, mock.Anything).Return(&corev1.Secret{}, nil).Maybe()
-		kube.On("Patch", mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()
+		k8s.On("CreateSecret", mock.Anything, mock.Anything, mock.Anything).Return(&corev1.Secret{}, nil).Maybe()
+		k8s.On("Patch", mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()
 		withUID := &unstructured.Unstructured{Object: map[string]any{}}
 		withUID.SetUID("job-uid") // returned to Run for secret adoption
-		kube.On("Create", mock.Anything, model.JobAPI, mock.Anything, mock.Anything).
+		k8s.On("Create", mock.Anything, model.JobAPI, mock.Anything, mock.Anything).
 			Run(func(a mock.Arguments) { created = a.Get(3).(*unstructured.Unstructured) }).
 			Return(withUID, nil)
 	}
@@ -66,8 +65,8 @@ var _ = Describe("Dispatching operations with ServiceJob + JobRunner", func() {
 	It("TakeBackup: dispatches backup-<backupID>, labelled by service and backup", func() {
 		stubDispatch()
 
-		spec := provider.ServiceJobSpec(provider.ServiceJob{
-			Operation: provider.JobOpBackup,
+		spec := kube.ServiceJobSpec(kube.ServiceJob{
+			Operation: kube.JobOpBackup,
 			MsID:      "svc-42",
 			Key:       "bkp-7", // the backup ID
 			Image:     "backup-image:1",
@@ -87,8 +86,8 @@ var _ = Describe("Dispatching operations with ServiceJob + JobRunner", func() {
 	It("DeleteBackup: dispatches delete-backup-<backupID> with the same backup identity", func() {
 		stubDispatch()
 
-		spec := provider.ServiceJobSpec(provider.ServiceJob{
-			Operation: provider.JobOpDeleteBackup,
+		spec := kube.ServiceJobSpec(kube.ServiceJob{
+			Operation: kube.JobOpDeleteBackup,
 			MsID:      "svc-42",
 			Key:       "bkp-7",
 			Image:     "backup-image:1",
@@ -98,7 +97,7 @@ var _ = Describe("Dispatching operations with ServiceJob + JobRunner", func() {
 		Expect(runner.Run(ctx, namespace, spec)).To(Succeed())
 
 		Expect(created.GetName()).To(Equal("delete-backup-bkp-7"))
-		Expect(created.GetName()).NotTo(Equal(provider.BackupJobName("bkp-7"))) // distinct from take-backup
+		Expect(created.GetName()).NotTo(Equal(kube.BackupJobName("bkp-7"))) // distinct from take-backup
 		Expect(created.GetLabels()).To(HaveKeyWithValue(model.ServiceIDLabel, "svc-42"))
 		Expect(created.GetLabels()).To(HaveKeyWithValue(model.BackupIDLabel, "bkp-7"))
 	})
@@ -107,8 +106,8 @@ var _ = Describe("Dispatching operations with ServiceJob + JobRunner", func() {
 		stubDispatch()
 
 		// A provider's Create(params) builds this when params.recoverFrom is set.
-		spec := provider.ServiceJobSpec(provider.ServiceJob{
-			Operation: provider.JobOpRestore,
+		spec := kube.ServiceJobSpec(kube.ServiceJob{
+			Operation: kube.JobOpRestore,
 			MsID:      "svc-42",
 			Key:       "svc-42", // whole-service op: keyed on the service, not a backup
 			Image:     "restore-image:1",
@@ -125,21 +124,21 @@ var _ = Describe("Dispatching operations with ServiceJob + JobRunner", func() {
 	})
 
 	It("GetBackupStatus: polls the backup job and maps it to the contract status", func() {
-		kube.On("GetJob", mock.Anything, namespace, "backup-bkp-7").
+		k8s.On("GetJob", mock.Anything, namespace, "backup-bkp-7").
 			Return(runningJob("backup-bkp-7", namespace), nil)
 
-		st, err := runner.State(ctx, namespace, provider.BackupJobName("bkp-7"))
+		st, err := runner.State(ctx, namespace, kube.BackupJobName("bkp-7"))
 		Expect(err).NotTo(HaveOccurred())
 		// A still-running backup does not yet exist.
-		Expect(provider.BackupStatusFromJob(st).Exists).To(BeFalse())
+		Expect(kube.BackupStatusFromJob(st).Exists).To(BeFalse())
 	})
 
 	It("DeleteBackup cleanup: removes the backup job and its owned secret", func() {
-		kube.On("Delete", mock.Anything, mock.MatchedBy(func(r model.ResourceRef) bool {
+		k8s.On("Delete", mock.Anything, mock.MatchedBy(func(r model.ResourceRef) bool {
 			return r.APIResource == model.JobAPI && r.Name == "backup-bkp-7"
 		})).Return(nil)
-		kube.On("DeleteSecret", mock.Anything, namespace, "backup-bkp-7").Return(nil)
+		k8s.On("DeleteSecret", mock.Anything, namespace, "backup-bkp-7").Return(nil)
 
-		Expect(runner.Delete(ctx, namespace, provider.BackupJobName("bkp-7"))).To(Succeed())
+		Expect(runner.Delete(ctx, namespace, kube.BackupJobName("bkp-7"))).To(Succeed())
 	})
 })

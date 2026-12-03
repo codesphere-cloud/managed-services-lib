@@ -7,5 +7,7 @@ template: testify
 packages:
   github.com/codesphere-cloud/managed-services-lib/client:
     interfaces:
-      KubernetesClient:
       PrometheusClient:
+  github.com/codesphere-cloud/managed-services-lib/kube:
+    interfaces:
+      KubernetesClient:

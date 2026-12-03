@@ -1,12 +1,11 @@
 // Copyright (c) Codesphere Inc.
 // SPDX-License-Identifier: Apache-2.0
 
-package client
+package kube
 
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 
@@ -23,21 +22,8 @@ import (
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/clientcmd"
 
+	"github.com/codesphere-cloud/managed-services-lib/client"
 	"github.com/codesphere-cloud/managed-services-lib/model"
-)
-
-var (
-	// ErrResourceNotFound is returned when a resource is not found.
-	ErrResourceNotFound = errors.New("resource not found")
-
-	// ErrResourceConflict is returned when a resource already exists.
-	ErrResourceConflict = errors.New("resource conflict")
-
-	// ErrResourceInvalid is returned when a resource is invalid.
-	ErrResourceInvalid = errors.New("resource invalid")
-
-	// ErrKubernetesRequestFailed is returned when a Kubernetes API request fails.
-	ErrKubernetesRequestFailed = errors.New("kubernetes request failed")
 )
 
 // KubernetesClient defines the interface for Kubernetes operations.
@@ -292,13 +278,13 @@ func wrapK8sError(err error) error {
 	}
 
 	if k8serrors.IsNotFound(err) {
-		return fmt.Errorf("%w: %v", ErrResourceNotFound, err)
+		return fmt.Errorf("%w: %v", client.ErrResourceNotFound, err)
 	}
 	if k8serrors.IsAlreadyExists(err) || k8serrors.IsConflict(err) {
-		return fmt.Errorf("%w: %v", ErrResourceConflict, err)
+		return fmt.Errorf("%w: %v", client.ErrResourceConflict, err)
 	}
 	if k8serrors.IsInvalid(err) {
-		return fmt.Errorf("%w: %v", ErrResourceInvalid, err)
+		return fmt.Errorf("%w: %v", client.ErrResourceInvalid, err)
 	}
-	return fmt.Errorf("%w: %v", ErrKubernetesRequestFailed, err)
+	return fmt.Errorf("%w: %v", client.ErrKubernetesRequestFailed, err)
 }
