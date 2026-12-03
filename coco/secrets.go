@@ -8,14 +8,13 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"path"
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/util/intstr"
-	"k8s.io/utils/ptr"
 
 	"github.com/codesphere-cloud/managed-services-lib/model"
 	"github.com/codesphere-cloud/managed-services-lib/provider"
@@ -81,7 +80,6 @@ type valueFrom struct {
 }
 
 func (s Secrets) declaration(vhsmURL string) (string, error) {
-	prefix := "buckypaper/data/workloads/" + s.WorkloadID + "/" + appSecretsDir
 	secrets := make([]declaredSecret, 0, len(s.Secrets))
 	for _, secret := range s.Secrets {
 		data := make(map[string]declaredValue, len(secret.Data))
@@ -96,7 +94,7 @@ func (s Secrets) declaration(vhsmURL string) (string, error) {
 				if !ok {
 					return "", fmt.Errorf("secret %s key %s: vHSM path %q must name a secret inside %s", secret.Name, key, v.VHSMPath, appSecretsDir)
 				}
-				data[key] = declaredValue{ValueFrom: &valueFrom{Path: path.Join(prefix, rel), Key: "value"}}
+				data[key] = declaredValue{ValueFrom: &valueFrom{Path: vhsmAppSecretPath(s.WorkloadID, rel), Key: "value"}}
 			}
 		}
 		secrets = append(secrets, declaredSecret{Name: secret.Name, Labels: secret.Labels, Data: data})
@@ -124,15 +122,11 @@ func SecretAPIsInDeletionOrder() []model.APIResource {
 }
 
 // SecretObjects returns the objects that keep s in sync with the vHSM, in creation order.
-func (c Config) SecretObjects(secrets Secrets) ([]Object, error) {
-	return secrets.syncer(c.VHSMURL, c.SecretSyncImage)
-}
-
-func (s Secrets) syncer(vhsmURL, image string) ([]Object, error) {
-	if s.WorkloadID == "" || vhsmURL == "" || s.Namespace == "" || s.Name == "" || image == "" {
+func (c Config) SecretObjects(s Secrets) ([]Object, error) {
+	if s.WorkloadID == "" || c.VHSMURL == "" || s.Namespace == "" || s.Name == "" || c.SecretSyncImage == "" {
 		return nil, errors.New("secret sync needs a workload ID, vHSM URL, namespace, name and image")
 	}
-	decl, err := s.declaration(vhsmURL)
+	decl, err := s.declaration(c.VHSMURL)
 	if err != nil {
 		return nil, err
 	}
@@ -145,10 +139,8 @@ func (s Secrets) syncer(vhsmURL, image string) ([]Object, error) {
 		secretNames[i] = secret.Name
 	}
 	selector := map[string]string{"app": s.Name}
-	podLabels := map[string]string{}
-	maps.Copy(podLabels, s.Labels)
-	maps.Copy(podLabels, selector)
-	annotations := NitrideAnnotations(s.WorkloadID, vhsmURL)
+	podLabels := labels.Merge(s.Labels, selector)
+	annotations := NitrideAnnotations(s.WorkloadID, c.VHSMURL)
 	annotations[SecretSyncAnnotation] = decl
 	var pullSecrets []corev1.LocalObjectReference
 	for _, name := range s.ImagePullSecrets {
@@ -179,7 +171,7 @@ func (s Secrets) syncer(vhsmURL, image string) ([]Object, error) {
 			TypeMeta:   metav1.TypeMeta{APIVersion: appsv1.SchemeGroupVersion.String(), Kind: "Deployment"},
 			ObjectMeta: meta(),
 			Spec: appsv1.DeploymentSpec{
-				Replicas: ptr.To[int32](1),
+				Replicas: new(int32(1)),
 				Strategy: appsv1.DeploymentStrategy{Type: appsv1.RecreateDeploymentStrategyType},
 				Selector: &metav1.LabelSelector{MatchLabels: selector},
 				Template: corev1.PodTemplateSpec{
@@ -187,11 +179,11 @@ func (s Secrets) syncer(vhsmURL, image string) ([]Object, error) {
 					Spec: corev1.PodSpec{
 						Tolerations:        Tolerations(),
 						ServiceAccountName: s.Name,
-						EnableServiceLinks: ptr.To(false),
+						EnableServiceLinks: new(false),
 						ImagePullSecrets:   pullSecrets,
 						Containers: []corev1.Container{{
 							Name:            "secret-sync",
-							Image:           image,
+							Image:           c.SecretSyncImage,
 							ImagePullPolicy: corev1.PullIfNotPresent,
 							Env: []corev1.EnvVar{{Name: "SECRET_SYNC_DECLARATION", ValueFrom: &corev1.EnvVarSource{
 								FieldRef: &corev1.ObjectFieldSelector{FieldPath: "metadata.annotations['" + SecretSyncAnnotation + "']"},
@@ -200,11 +192,11 @@ func (s Secrets) syncer(vhsmURL, image string) ([]Object, error) {
 							LivenessProbe:  httpProbe("/healthz"),
 							ReadinessProbe: httpProbe("/readyz"),
 							SecurityContext: &corev1.SecurityContext{
-								RunAsNonRoot:             ptr.To(true),
-								RunAsUser:                ptr.To[int64](65532),
-								RunAsGroup:               ptr.To[int64](65532),
-								AllowPrivilegeEscalation: ptr.To(false),
-								ReadOnlyRootFilesystem:   ptr.To(true),
+								RunAsNonRoot:             new(true),
+								RunAsUser:                new(int64(65532)),
+								RunAsGroup:               new(int64(65532)),
+								AllowPrivilegeEscalation: new(false),
+								ReadOnlyRootFilesystem:   new(true),
 								Capabilities:             &corev1.Capabilities{Drop: []corev1.Capability{"ALL"}},
 							},
 						}},

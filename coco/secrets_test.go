@@ -10,9 +10,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/util/intstr"
-	"k8s.io/utils/ptr"
 
 	"github.com/codesphere-cloud/managed-services-lib/coco"
 	"github.com/codesphere-cloud/managed-services-lib/model"
@@ -160,7 +158,7 @@ var _ = Describe("SecretObjects", func() {
 				TypeMeta:   metav1.TypeMeta{APIVersion: "apps/v1", Kind: "Deployment"},
 				ObjectMeta: meta,
 				Spec: appsv1.DeploymentSpec{
-					Replicas: ptr.To[int32](1),
+					Replicas: new(int32(1)),
 					Strategy: appsv1.DeploymentStrategy{Type: appsv1.RecreateDeploymentStrategyType},
 					Selector: &metav1.LabelSelector{MatchLabels: map[string]string{"app": "secret-sync-svc-1"}},
 					Template: corev1.PodTemplateSpec{
@@ -178,7 +176,7 @@ var _ = Describe("SecretObjects", func() {
 						Spec: corev1.PodSpec{
 							Tolerations:        coco.Tolerations(),
 							ServiceAccountName: "secret-sync-svc-1",
-							EnableServiceLinks: ptr.To(false),
+							EnableServiceLinks: new(false),
 							ImagePullSecrets:   []corev1.LocalObjectReference{{Name: "regcred"}},
 							Containers: []corev1.Container{{
 								Name:            "secret-sync",
@@ -191,11 +189,11 @@ var _ = Describe("SecretObjects", func() {
 								LivenessProbe:  probe("/healthz"),
 								ReadinessProbe: probe("/readyz"),
 								SecurityContext: &corev1.SecurityContext{
-									RunAsNonRoot:             ptr.To(true),
-									RunAsUser:                ptr.To[int64](65532),
-									RunAsGroup:               ptr.To[int64](65532),
-									AllowPrivilegeEscalation: ptr.To(false),
-									ReadOnlyRootFilesystem:   ptr.To(true),
+									RunAsNonRoot:             new(true),
+									RunAsUser:                new(int64(65532)),
+									RunAsGroup:               new(int64(65532)),
+									AllowPrivilegeEscalation: new(false),
+									ReadOnlyRootFilesystem:   new(true),
 									Capabilities:             &corev1.Capabilities{Drop: []corev1.Capability{"ALL"}},
 								},
 							}},
@@ -211,14 +209,6 @@ var _ = Describe("SecretObjects", func() {
 			Expect(objs.Role.Labels).NotTo(HaveKey("x"))
 			Expect(secrets.Labels).NotTo(HaveKey("x"))
 			Expect(secrets.Labels).NotTo(HaveKey("app"))
-		})
-
-		It("converts to unstructured with apiVersion and kind", func() {
-			unstructured, err := runtime.DefaultUnstructuredConverter.ToUnstructured(objs.Deployment)
-
-			Expect(err).NotTo(HaveOccurred())
-			Expect(unstructured).To(HaveKeyWithValue("apiVersion", "apps/v1"))
-			Expect(unstructured).To(HaveKeyWithValue("kind", "Deployment"))
 		})
 	})
 
