@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"slices"
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -113,29 +112,21 @@ func (s Secrets) declaration(vhsmURL string) (string, error) {
 	return string(b), err
 }
 
-// ApplySecrets starts syncing s from the vHSM. If it fails, it removes what it created.
+// ApplySecrets starts syncing s from the vHSM, or brings an existing sync up to
+// date. It is safe to call again after a failure.
 func (c Config) ApplySecrets(ctx context.Context, k client.KubernetesClient, s Secrets) error {
 	objs, err := c.secretObjects(s)
 	if err != nil {
 		return fmt.Errorf("%w: %w", provider.ErrInvalidArgument, err)
 	}
-	us := make([]*unstructured.Unstructured, len(objs))
-	for i, o := range objs {
+	for _, o := range objs {
 		u, err := runtime.DefaultUnstructuredConverter.ToUnstructured(o.obj)
 		if err != nil {
 			return err
 		}
-		us[i] = &unstructured.Unstructured{Object: u}
-	}
-	var created []model.APIResource
-	for i, o := range objs {
-		if _, err := k.Create(ctx, o.api, s.Namespace, us[i]); err != nil {
-			err = fmt.Errorf("creating secret sync %s %s: %w", o.api.Plural, s.Name, err)
-			// The Deployment is created last, so no syncer ran and there are no Secrets to remove.
-			slices.Reverse(created)
-			return errors.Join(err, deleteSyncObjects(ctx, k, s.Namespace, s.Name, created))
+		if _, err := k.Apply(ctx, o.api, s.Namespace, &unstructured.Unstructured{Object: u}); err != nil {
+			return fmt.Errorf("applying secret sync %s %s: %w", o.api.Plural, s.Name, err)
 		}
-		created = append(created, o.api)
 	}
 	return nil
 }
@@ -144,25 +135,21 @@ func (c Config) ApplySecrets(ctx context.Context, k client.KubernetesClient, s S
 // a backend switch. A running syncer writes its Secrets again, so it goes first.
 var secretSyncAPIs = []model.APIResource{model.DeploymentAPI, model.RoleBindingAPI, model.RoleAPI, model.ServiceAccountAPI}
 
-// DeleteSecrets stops the sync that ApplySecrets started for Secrets.Name and
-// deletes the synced Secrets. Objects that are already gone are skipped.
+// DeleteSecrets is for deleting the service: it stops the sync that
+// ApplySecrets started for Secrets.Name and deletes the synced Secrets.
+// Objects that are already gone are skipped.
 func DeleteSecrets(ctx context.Context, k client.KubernetesClient, namespace, name string, secretNames ...string) error {
-	errs := []error{deleteSyncObjects(ctx, k, namespace, name, secretSyncAPIs)}
+	var errs []error
+	for _, api := range secretSyncAPIs {
+		err := k.Delete(ctx, model.ResourceRef{APIResource: api, Name: name, Namespace: namespace})
+		if err != nil && !errors.Is(err, client.ErrResourceNotFound) {
+			errs = append(errs, fmt.Errorf("deleting secret sync %s %s: %w", api.Plural, name, err))
+		}
+	}
 	for _, secret := range secretNames {
 		err := k.DeleteSecret(ctx, namespace, secret)
 		if err != nil && !errors.Is(err, client.ErrResourceNotFound) {
 			errs = append(errs, fmt.Errorf("deleting secret %s: %w", secret, err))
-		}
-	}
-	return errors.Join(errs...)
-}
-
-func deleteSyncObjects(ctx context.Context, k client.KubernetesClient, namespace, name string, apis []model.APIResource) error {
-	var errs []error
-	for _, api := range apis {
-		err := k.Delete(ctx, model.ResourceRef{APIResource: api, Name: name, Namespace: namespace})
-		if err != nil && !errors.Is(err, client.ErrResourceNotFound) {
-			errs = append(errs, fmt.Errorf("deleting secret sync %s %s: %w", api.Plural, name, err))
 		}
 	}
 	return errors.Join(errs...)

@@ -209,8 +209,9 @@ the building blocks; the provider converts them to its Kubernetes objects:
   the mesh. Don't set `runtimeClassName`; a webhook sets it from the annotations.
 - `ParseVaultRef` turns a `${{ vault['...'] }}` secret into its path below the workload's
   `app-secrets`. Describe the Kubernetes Secrets to fill from the vHSM as `coco.Secrets` and
-  pass them to `Config.ApplySecrets`; `coco.DeleteSecrets` with the same `Secrets.Name` stops the
-  sync and deletes the Secrets. Which backend syncs them is the lib's choice.
+  pass them to `Config.ApplySecrets`, which is safe to repeat. When the service is deleted,
+  `coco.DeleteSecrets` with the same `Secrets.Name` stops the sync and deletes the Secrets. Which
+  backend syncs them is the lib's choice.
 
 ## Telemetry
 

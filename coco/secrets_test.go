@@ -35,14 +35,14 @@ var _ = Describe("ApplySecrets", func() {
 		kube    *mocks.MockKubernetesClient
 		config  coco.Config
 		secrets coco.Secrets
-		created []model.APIResource
+		applied []model.APIResource
 		objs    syncerObjects
 	)
 
 	BeforeEach(func() {
 		ctx = context.Background()
 		kube = mocks.NewMockKubernetesClient(GinkgoT())
-		created = nil
+		applied = nil
 		objs = syncerObjects{}
 		config = coco.Config{VHSMURL: "https://vhsm.example.com", SecretSyncImage: "registry.example.com/secret-sync:1"}
 		secrets = coco.Secrets{
@@ -72,20 +72,20 @@ var _ = Describe("ApplySecrets", func() {
 		}
 	})
 
-	recordCreates := func(failOn *model.APIResource) {
-		kube.EXPECT().Create(ctx, mock.Anything, "ms-ns", mock.Anything).RunAndReturn(
+	recordApplies := func(failOn *model.APIResource) {
+		kube.EXPECT().Apply(ctx, mock.Anything, "ms-ns", mock.Anything).RunAndReturn(
 			func(_ context.Context, api model.APIResource, _ string, u *unstructured.Unstructured) (*unstructured.Unstructured, error) {
 				if failOn != nil && api == *failOn {
 					return nil, errBoom
 				}
-				created = append(created, api)
+				applied = append(applied, api)
 				objs.add(api, u)
 				return u, nil
 			})
 	}
 
 	apply := func() {
-		recordCreates(nil)
+		recordApplies(nil)
 		Expect(config.ApplySecrets(ctx, kube, secrets)).To(Succeed())
 	}
 
@@ -234,29 +234,17 @@ var _ = Describe("ApplySecrets", func() {
 		})
 	})
 
-	It("creates the syncer's objects in order", func() {
+	It("applies the syncer's objects in order", func() {
 		apply()
 
-		Expect(created).To(Equal([]model.APIResource{model.ServiceAccountAPI, model.RoleAPI, model.RoleBindingAPI, model.DeploymentAPI}))
+		Expect(applied).To(Equal([]model.APIResource{model.ServiceAccountAPI, model.RoleAPI, model.RoleBindingAPI, model.DeploymentAPI}))
 	})
 
-	It("removes only what it created when a create fails", func() {
-		recordCreates(&model.RoleBindingAPI)
-		var deleted []model.APIResource
-		kube.EXPECT().Delete(ctx, mock.Anything).RunAndReturn(func(_ context.Context, ref model.ResourceRef) error {
-			Expect(ref.Name).To(Equal("secret-sync-svc-1"))
-			deleted = append(deleted, ref.APIResource)
-			return nil
-		})
+	It("stops at a failure and deletes nothing, so it can be retried", func() {
+		recordApplies(&model.RoleBindingAPI)
 
 		Expect(config.ApplySecrets(ctx, kube, secrets)).To(MatchError(errBoom))
-		Expect(deleted).To(Equal([]model.APIResource{model.RoleAPI, model.ServiceAccountAPI}))
-	})
-
-	It("leaves an existing syncer alone", func() {
-		recordCreates(&model.ServiceAccountAPI)
-
-		Expect(config.ApplySecrets(ctx, kube, secrets)).To(MatchError(errBoom))
+		Expect(applied).To(Equal([]model.APIResource{model.ServiceAccountAPI, model.RoleAPI}))
 	})
 })
 
