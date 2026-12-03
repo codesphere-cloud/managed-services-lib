@@ -19,9 +19,11 @@ var _ = Describe("Backup job helpers", func() {
 		})
 
 		It("agrees with the name a ServiceJob of that operation produces", func() {
-			spec := kube.ServiceJobSpec(kube.ServiceJob{
-				Operation: kube.JobOpBackup, MsID: "svc-42", Key: "bkp-7",
-			})
+			spec := kube.ServiceJob{
+				Operation: kube.JobOpBackup,
+				MsID:      "svc-42",
+				Key:       "bkp-7",
+			}.Spec(kube.JobSpec{})
 			Expect(spec.Name).To(Equal(kube.BackupJobName("bkp-7")))
 			// The backup operation auto-stamps the backup identity label.
 			Expect(spec.Labels).To(HaveKeyWithValue(kube.ServiceIDLabel, "svc-42"))

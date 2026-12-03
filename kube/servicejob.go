@@ -3,12 +3,7 @@
 
 package kube
 
-import (
-	"maps"
-	"time"
-
-	corev1 "k8s.io/api/core/v1"
-)
+import "maps"
 
 // Operation prefixes for detached service Jobs. Each becomes the Job name prefix
 // and identifies the kind of work. Providers running other detached work can use
@@ -28,12 +23,10 @@ var operationKeyLabels = map[string]string{
 	JobOpDeleteBackup: BackupIDLabel,
 }
 
-// ServiceJob describes a detached one-shot operation run on behalf of a managed
-// service — a backup, backup deletion, restore-on-create and so on.
-// It is the single entry point for dispatching such work: it applies the Job
-// conventions (naming and identity labels) so every provider's operations are
-// named and labelled consistently. Execution details (Image/Command/Env/Secrets)
-// pass through verbatim: each provider's operation image defines its own contract.
+// ServiceJob identifies a detached one-shot operation run on behalf of a
+// managed service — a backup, backup deletion, restore-on-create and so on.
+// Spec applies its naming and identity-label conventions to a JobSpec, so every
+// provider's operations are named and labelled consistently.
 type ServiceJob struct {
 	// Operation is the job kind; it becomes the Job name prefix (one of the JobOp
 	// constants, or a provider-defined prefix). Known operations also fix which
@@ -49,23 +42,6 @@ type ServiceJob struct {
 	// suffix and idempotency key. Use the backup ID for per-backup operations, or
 	// the MsID for whole-service operations (e.g. restore).
 	Key string
-	// Image is the container image the Job runs.
-	Image string
-	// Command overrides the image entrypoint.
-	Command []string
-	// Env holds plain (non-secret) environment variables.
-	Env map[string]string
-	// Secrets holds secret environment variables. Each is stored in the Job's
-	// owned Secret and injected via a secretKeyRef, so values never appear in the
-	// Job or Pod manifest.
-	Secrets map[string]string
-	// Labels are merged under the identity labels and NameLabel, which the
-	// caller cannot override.
-	Labels map[string]string
-	// ImagePullSecrets names Secrets used to pull Image from a private registry.
-	ImagePullSecrets []string
-	// Resources sets the container's resource requests/limits.
-	Resources corev1.ResourceRequirements
 }
 
 // ServiceJobName is the Job naming convention: "<operation>-<key>". It is stable
@@ -75,20 +51,17 @@ func ServiceJobName(operation, key string) string {
 	return operation + "-" + key
 }
 
-// ServiceJobSpec applies the naming and identity-label conventions to build a
-// JobSpec. It always stamps ServiceIDLabel from MsID, and — for
-// operations with a registered key label (see operationKeyLabels) — the Key
-// under that label. NameLabel is set only from MsName. Caller Labels ride along
-// underneath and cannot override the identity labels or NameLabel.
-func ServiceJobSpec(j ServiceJob) JobSpec {
+// Spec returns spec named "<operation>-<key>" and labelled with the service's
+// identity: ServiceIDLabel from MsID, NameLabel from MsName only, and for
+// operations with a registered key label (see operationKeyLabels) the Key under
+// that label. spec.Labels ride along but cannot override these. Every other
+// field of spec passes through.
+func (j ServiceJob) Spec(spec JobSpec) JobSpec {
 	labels := map[string]string{}
-	maps.Copy(labels, j.Labels)
-	// Identity labels are authoritative — set them last so caller labels cannot
-	// override them.
+	maps.Copy(labels, spec.Labels)
 	labels[ServiceIDLabel] = j.MsID
 
-	// NameLabel only ever comes from MsName: drop any caller-set value first,
-	// so a missing or unusable name leaves no label rather than a caller's.
+	// Drop a caller-set NameLabel, so a missing or unusable name leaves none.
 	delete(labels, NameLabel)
 	if j.MsName != nil {
 		if v := SanitizeLabelValue(*j.MsName); v != "" {
@@ -99,72 +72,7 @@ func ServiceJobSpec(j ServiceJob) JobSpec {
 	if keyLabel := operationKeyLabels[j.Operation]; keyLabel != "" {
 		labels[keyLabel] = j.Key
 	}
-	return JobSpec{
-		Name:             ServiceJobName(j.Operation, j.Key),
-		Image:            j.Image,
-		Command:          j.Command,
-		Env:              j.Env,
-		Secrets:          j.Secrets,
-		Labels:           labels,
-		ImagePullSecrets: j.ImagePullSecrets,
-		Resources:        j.Resources,
-	}
-}
-
-// OperationStatus is the phase snapshot shared by every detached operation. It
-// is derived from a JobState. The backup REST contract has its own
-// BackupStatus (built from this); other operations can surface it directly.
-type OperationStatus struct {
-	// Phase is the current phase of the operation.
-	Phase OperationPhase `json:"phase"`
-
-	// StartedAt is when the operation started.
-	StartedAt string `json:"startedAt,omitempty"`
-
-	// CompletedAt is when the operation completed.
-	CompletedAt string `json:"completedAt,omitempty"`
-
-	// Error contains any error message.
-	Error string `json:"error,omitempty"`
-}
-
-// OperationPhase represents the phase of a detached operation. Its values match
-// the backup REST contract's phases so BackupStatus can be built from it.
-type OperationPhase string
-
-// Operation phase constants.
-const (
-	OperationPhasePending   OperationPhase = "pending"
-	OperationPhaseRunning   OperationPhase = "running"
-	OperationPhaseCompleted OperationPhase = "completed"
-	OperationPhaseFailed    OperationPhase = "failed"
-)
-
-// OperationStatusFromJob maps a Job snapshot onto an OperationStatus. A Job that
-// no longer exists is reported as pending — a caller that needs to distinguish
-// "never run" from "completed and garbage-collected" should check the JobState
-// phase directly before calling this.
-func OperationStatusFromJob(s JobState) OperationStatus {
-	status := OperationStatus{
-		Phase:       OperationPhasePending,
-		StartedAt:   formatTime(s.StartedAt),
-		CompletedAt: formatTime(s.FinishedAt),
-	}
-	switch s.Phase {
-	case JobRunning:
-		status.Phase = OperationPhaseRunning
-	case JobSucceeded:
-		status.Phase = OperationPhaseCompleted
-	case JobFailed:
-		status.Phase = OperationPhaseFailed
-		status.Error = s.Reason
-	}
-	return status
-}
-
-func formatTime(t *time.Time) string {
-	if t == nil {
-		return ""
-	}
-	return t.UTC().Format(time.RFC3339)
+	spec.Name = ServiceJobName(j.Operation, j.Key)
+	spec.Labels = labels
+	return spec
 }
