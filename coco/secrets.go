@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -118,15 +119,23 @@ func (c Config) ApplySecrets(ctx context.Context, k client.KubernetesClient, s S
 	if err != nil {
 		return fmt.Errorf("%w: %w", provider.ErrInvalidArgument, err)
 	}
-	for _, o := range objs {
+	us := make([]*unstructured.Unstructured, len(objs))
+	for i, o := range objs {
 		u, err := runtime.DefaultUnstructuredConverter.ToUnstructured(o.obj)
 		if err != nil {
 			return err
 		}
-		if _, err := k.Create(ctx, o.api, s.Namespace, &unstructured.Unstructured{Object: u}); err != nil {
+		us[i] = &unstructured.Unstructured{Object: u}
+	}
+	var created []model.APIResource
+	for i, o := range objs {
+		if _, err := k.Create(ctx, o.api, s.Namespace, us[i]); err != nil {
 			err = fmt.Errorf("creating secret sync %s %s: %w", o.api.Plural, s.Name, err)
-			return errors.Join(err, DeleteSecrets(ctx, k, s.Namespace, s.Name, s.secretNames()...))
+			// The Deployment is created last, so no syncer ran and there are no Secrets to remove.
+			slices.Reverse(created)
+			return errors.Join(err, deleteSyncObjects(ctx, k, s.Namespace, s.Name, created))
 		}
+		created = append(created, o.api)
 	}
 	return nil
 }
@@ -138,17 +147,22 @@ var secretSyncAPIs = []model.APIResource{model.DeploymentAPI, model.RoleBindingA
 // DeleteSecrets stops the sync that ApplySecrets started for Secrets.Name and
 // deletes the synced Secrets. Objects that are already gone are skipped.
 func DeleteSecrets(ctx context.Context, k client.KubernetesClient, namespace, name string, secretNames ...string) error {
-	var errs []error
-	for _, api := range secretSyncAPIs {
-		err := k.Delete(ctx, model.ResourceRef{APIResource: api, Name: name, Namespace: namespace})
-		if err != nil && !errors.Is(err, client.ErrResourceNotFound) {
-			errs = append(errs, fmt.Errorf("deleting secret sync %s %s: %w", api.Plural, name, err))
-		}
-	}
+	errs := []error{deleteSyncObjects(ctx, k, namespace, name, secretSyncAPIs)}
 	for _, secret := range secretNames {
 		err := k.DeleteSecret(ctx, namespace, secret)
 		if err != nil && !errors.Is(err, client.ErrResourceNotFound) {
 			errs = append(errs, fmt.Errorf("deleting secret %s: %w", secret, err))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+func deleteSyncObjects(ctx context.Context, k client.KubernetesClient, namespace, name string, apis []model.APIResource) error {
+	var errs []error
+	for _, api := range apis {
+		err := k.Delete(ctx, model.ResourceRef{APIResource: api, Name: name, Namespace: namespace})
+		if err != nil && !errors.Is(err, client.ErrResourceNotFound) {
+			errs = append(errs, fmt.Errorf("deleting secret sync %s %s: %w", api.Plural, name, err))
 		}
 	}
 	return errors.Join(errs...)
