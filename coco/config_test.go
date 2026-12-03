@@ -12,25 +12,6 @@ import (
 )
 
 var _ = Describe("Config", func() {
-	Describe("LoadConfig", func() {
-		It("reads the environment", func() {
-			GinkgoT().Setenv("COCO_VHSM_URL", "https://vhsm.example.com")
-			GinkgoT().Setenv("COCO_STORAGE_CLASS", "confidential")
-
-			Expect(coco.LoadConfig()).To(Equal(coco.Config{
-				VHSMURL:      "https://vhsm.example.com",
-				StorageClass: "confidential",
-			}))
-		})
-
-		It("has no defaults", func() {
-			GinkgoT().Setenv("COCO_VHSM_URL", "")
-			GinkgoT().Setenv("COCO_STORAGE_CLASS", "")
-
-			Expect(coco.LoadConfig()).To(Equal(coco.Config{}))
-		})
-	})
-
 	Describe("Resolve", func() {
 		full := coco.Config{VHSMURL: "https://default", StorageClass: "confidential"}
 

@@ -5,7 +5,6 @@ package coco
 
 import (
 	"fmt"
-	"os"
 
 	"github.com/codesphere-cloud/managed-services-lib/provider"
 )
@@ -13,13 +12,6 @@ import (
 type Config struct {
 	VHSMURL      string
 	StorageClass string
-}
-
-func LoadConfig() Config {
-	return Config{
-		VHSMURL:      os.Getenv("COCO_VHSM_URL"),
-		StorageClass: os.Getenv("COCO_STORAGE_CLASS"),
-	}
 }
 
 func (c Config) Resolve(vhsmAddress *string) (Config, error) {

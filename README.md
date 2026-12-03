@@ -201,8 +201,9 @@ Dyneemes). It and the optional `vhsmAddress` are only sent on create, so detect 
 service on update from `coco.WorkloadAnnotation` on its pods. Package `coco` has
 the building blocks; the provider converts them to its Kubernetes objects:
 
-- `coco.LoadConfig()` reads `COCO_VHSM_URL` and `COCO_STORAGE_CLASS`; `Resolve` picks the vHSM and returns `ErrInvalidArgument`
-  when the cluster isn't set up for it.
+- `coco.Config` holds the cluster's default vHSM URL and confidential storage class; the provider
+  fills it from its own config. `Resolve` picks the vHSM and returns `ErrInvalidArgument` when the
+  cluster isn't set up for it.
 - `NitrideAnnotations` and `Tolerations` for every enclaved pod, plus `MeshAnnotations` for pods in
   the mesh. Don't set `runtimeClassName`; a webhook sets it from the annotations.
 - `ParseVaultRef` turns a `${{ vault['...'] }}` secret into its path below the workload's
