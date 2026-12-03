@@ -151,7 +151,8 @@ nothing is pending, and calls `RegisterMaintenanceRoutes`. Each pending `model.M
 a user-facing `Description` that says how the service is disrupted. `POST /{id}/maintenance` applies
 all of them at once and answers `202` before the rollout finishes; return `ErrServiceUnavailable`
 (`503`) while the service is not healthy enough for it, and `ErrConflict` (`409`) while it is busy
-or changed meanwhile.
+or changed meanwhile. `Base.PatchUnchanged` returns `ErrConflict` if the resource changed since it
+was read.
 
 ## Wiring
 
