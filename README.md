@@ -118,7 +118,9 @@ Expressions match entire PVC names and only within the service's namespace. If
 multiple services in a namespace match the same PVC, that sample is omitted and
 an error is returned.
 
-Embed `provider.Base` for the shared dependencies (Kubernetes client, logger) and helpers.
+Packages `api`, `provider`, `model` and `client` do not depend on Kubernetes. A provider that runs
+on Kubernetes uses package `kube` too: embed `kube.Base` for the shared dependencies (Kubernetes
+client, logger) and helpers.
 
 Backups are an **opt-in capability**:
 
@@ -151,14 +153,14 @@ nothing is pending, and calls `RegisterMaintenanceRoutes`. Each pending `model.M
 a user-facing `Description` that says how the service is disrupted. `POST /{id}/maintenance` applies
 all of them at once and answers `202` before the rollout finishes; return `ErrServiceUnavailable`
 (`503`) while the service is not healthy enough for it, and `ErrConflict` (`409`) while it is busy
-or changed meanwhile. `Base.PatchUnchanged` returns `ErrConflict` if the resource changed since it
+or changed meanwhile. `kube.Base.PatchUnchanged` returns `ErrConflict` if the resource changed since it
 was read.
 
 ## Wiring
 
 ```go
 cfg, _ := config.Load()
-k8s, _ := client.NewKubernetesClient(cfg.Kubeconfig)
+k8s, _ := kube.NewKubernetesClient(cfg.Kubeconfig)
 logger := slog.Default()
 
 routes := map[string]func(*gin.RouterGroup){
@@ -180,12 +182,12 @@ server.Run()
 
 Some operations (backups, restores, migrations) are easier to run as one-shot Kubernetes Jobs, detached from the provider pod.
 
-- `client.JobRunner` (also on `provider.Base` as `Jobs`) — `Run` / `State` / `Delete` / `Replace` a one-shot Job, with an optional owned credentials Secret injected via `secretKeyRef`.
-- `provider.ServiceJob` / `ServiceJobSpec` — build a `JobSpec` with a consistent name (`<operation>-<key>`) and identity labels; `BackupStatusFromJob` / `OperationStatusFromJob` map a Job's state to a status.
+- `kube.JobRunner` (also on `kube.Base` as `Jobs`) — `Run` / `State` / `Delete` / `Replace` a one-shot Job, with an optional owned credentials Secret injected via `secretKeyRef`.
+- `kube.ServiceJob` / `ServiceJobSpec` — build a `JobSpec` with a consistent name (`<operation>-<key>`) and identity labels; `BackupStatusFromJob` / `OperationStatusFromJob` map a Job's state to a status.
 
 ```go
-spec := provider.ServiceJobSpec(provider.ServiceJob{
-	Operation: provider.JobOpBackup, MsID: id, MsName: name, Key: backupID,
+spec := kube.ServiceJobSpec(kube.ServiceJob{
+	Operation: kube.JobOpBackup, MsID: id, MsName: name, Key: backupID,
 	Image: img, Command: []string{"/backup"},
 	Env: env, Secrets: secrets, // whatever your image reads
 	ImagePullSecrets: []string{"regcred"}, // for a private registry
@@ -193,7 +195,7 @@ spec := provider.ServiceJobSpec(provider.ServiceJob{
 err := p.Jobs.Run(ctx, ns, spec)
 ```
 
-See the package docs and `provider/servicejob_usage_test.go` for details.
+See the package docs and `kube/servicejob_usage_test.go` for details.
 
 ## Confidential compute
 

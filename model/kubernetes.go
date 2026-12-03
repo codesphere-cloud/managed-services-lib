@@ -6,9 +6,6 @@ package model
 import (
 	"regexp"
 	"strings"
-
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/util/validation"
 )
 
 // APIResource identifies a Kubernetes API resource.
@@ -59,9 +56,6 @@ type K8sPatch struct {
 	// Value is the value for add/replace operations.
 	Value interface{} `json:"value,omitempty"`
 }
-
-// OwnerReference wraps Kubernetes owner reference.
-type OwnerReference = metav1.OwnerReference
 
 // Common Kubernetes API resources.
 var (
@@ -132,10 +126,13 @@ const (
 
 var invalidLabelValueChars = regexp.MustCompile(`[^A-Za-z0-9_.-]+`)
 
+// labelValueMaxLength is Kubernetes' limit on label values.
+const labelValueMaxLength = 63
+
 func SanitizeLabelValue(name string) string {
 	v := invalidLabelValueChars.ReplaceAllString(name, "-")
-	if len(v) > validation.LabelValueMaxLength {
-		v = v[:validation.LabelValueMaxLength]
+	if len(v) > labelValueMaxLength {
+		v = v[:labelValueMaxLength]
 	}
 	// After the replacement, "-", "_" and "." are the only non-alphanumerics left.
 	return strings.Trim(v, "-_.")

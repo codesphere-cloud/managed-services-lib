@@ -1,7 +1,7 @@
 // Copyright (c) Codesphere Inc.
 // SPDX-License-Identifier: Apache-2.0
 
-package client
+package kube
 
 import (
 	"context"
@@ -17,6 +17,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
 
+	"github.com/codesphere-cloud/managed-services-lib/client"
 	"github.com/codesphere-cloud/managed-services-lib/model"
 )
 
@@ -132,7 +133,7 @@ func (r JobRunner) Run(ctx context.Context, namespace string, spec JobSpec) erro
 	hasSecret := len(spec.Secrets) > 0
 	if hasSecret {
 		if _, err := r.kube.CreateSecret(ctx, namespace, buildJobSecret(spec, namespace)); err != nil &&
-			!errors.Is(err, ErrResourceConflict) {
+			!errors.Is(err, client.ErrResourceConflict) {
 			return fmt.Errorf("creating credentials secret for job %s: %w", spec.Name, err)
 		}
 	}
@@ -144,7 +145,7 @@ func (r JobRunner) Run(ctx context.Context, namespace string, spec JobSpec) erro
 
 	created, err := r.kube.Create(ctx, model.JobAPI, namespace, job)
 	if err != nil {
-		if errors.Is(err, ErrResourceConflict) {
+		if errors.Is(err, client.ErrResourceConflict) {
 			// Job already dispatched; its Secret already exists too. No-op.
 			return nil
 		}
@@ -165,7 +166,7 @@ func (r JobRunner) Run(ctx context.Context, namespace string, spec JobSpec) erro
 func (r JobRunner) State(ctx context.Context, namespace, name string) (JobState, error) {
 	job, err := r.kube.GetJob(ctx, namespace, name)
 	if err != nil {
-		if errors.Is(err, ErrResourceNotFound) {
+		if errors.Is(err, client.ErrResourceNotFound) {
 			return JobState{Phase: JobNotFound}, nil
 		}
 		return JobState{}, fmt.Errorf("getting job %s: %w", name, err)
@@ -195,13 +196,13 @@ func (r JobRunner) State(ctx context.Context, namespace, name string) (JobState,
 // longer exist are not an error, so Delete is safe to call unconditionally.
 func (r JobRunner) Delete(ctx context.Context, namespace, name string) error {
 	if err := r.kube.Delete(ctx, model.ResourceRef{APIResource: model.JobAPI, Namespace: namespace, Name: name}); err != nil &&
-		!errors.Is(err, ErrResourceNotFound) {
+		!errors.Is(err, client.ErrResourceNotFound) {
 		return fmt.Errorf("deleting job %s: %w", name, err)
 	}
 	// The Secret is normally garbage-collected via its owner reference; delete it
 	// explicitly too in case adoption did not happen.
 	if err := r.kube.DeleteSecret(ctx, namespace, name); err != nil &&
-		!errors.Is(err, ErrResourceNotFound) {
+		!errors.Is(err, client.ErrResourceNotFound) {
 		return fmt.Errorf("deleting credentials secret for job %s: %w", name, err)
 	}
 	return nil

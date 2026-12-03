@@ -1,7 +1,7 @@
 // Copyright (c) Codesphere Inc.
 // SPDX-License-Identifier: Apache-2.0
 
-package provider
+package kube
 
 import (
 	"maps"
@@ -9,7 +9,6 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 
-	"github.com/codesphere-cloud/managed-services-lib/client"
 	"github.com/codesphere-cloud/managed-services-lib/model"
 )
 
@@ -79,11 +78,11 @@ func ServiceJobName(operation, key string) string {
 }
 
 // ServiceJobSpec applies the naming and identity-label conventions to build a
-// client.JobSpec. It always stamps ServiceIDLabel from MsID, and — for
+// JobSpec. It always stamps ServiceIDLabel from MsID, and — for
 // operations with a registered key label (see operationKeyLabels) — the Key
 // under that label. NameLabel is set only from MsName. Caller Labels ride along
 // underneath and cannot override the identity labels or NameLabel.
-func ServiceJobSpec(j ServiceJob) client.JobSpec {
+func ServiceJobSpec(j ServiceJob) JobSpec {
 	labels := map[string]string{}
 	maps.Copy(labels, j.Labels)
 	// Identity labels are authoritative — set them last so caller labels cannot
@@ -102,7 +101,7 @@ func ServiceJobSpec(j ServiceJob) client.JobSpec {
 	if keyLabel := operationKeyLabels[j.Operation]; keyLabel != "" {
 		labels[keyLabel] = j.Key
 	}
-	return client.JobSpec{
+	return JobSpec{
 		Name:             ServiceJobName(j.Operation, j.Key),
 		Image:            j.Image,
 		Command:          j.Command,
@@ -115,7 +114,7 @@ func ServiceJobSpec(j ServiceJob) client.JobSpec {
 }
 
 // OperationStatus is the phase snapshot shared by every detached operation. It
-// is derived from a client.JobState. The backup REST contract has its own
+// is derived from a JobState. The backup REST contract has its own
 // BackupStatus (built from this); other operations can surface it directly.
 type OperationStatus struct {
 	// Phase is the current phase of the operation.
@@ -147,18 +146,18 @@ const (
 // no longer exists is reported as pending — a caller that needs to distinguish
 // "never run" from "completed and garbage-collected" should check the JobState
 // phase directly before calling this.
-func OperationStatusFromJob(s client.JobState) OperationStatus {
+func OperationStatusFromJob(s JobState) OperationStatus {
 	status := OperationStatus{
 		Phase:       OperationPhasePending,
 		StartedAt:   formatTime(s.StartedAt),
 		CompletedAt: formatTime(s.FinishedAt),
 	}
 	switch s.Phase {
-	case client.JobRunning:
+	case JobRunning:
 		status.Phase = OperationPhaseRunning
-	case client.JobSucceeded:
+	case JobSucceeded:
 		status.Phase = OperationPhaseCompleted
-	case client.JobFailed:
+	case JobFailed:
 		status.Phase = OperationPhaseFailed
 		status.Error = s.Reason
 	}
