@@ -260,6 +260,43 @@ var _ = Describe("Routes", func() {
 			Entry("no secrets", `{"id": "backup-1", "config": {"type": "s3", "endpointUrl": "https://s3.example.com", "bucket": "b", "accessKeyId": "k"}}`),
 		)
 
+		It("decodes the confidential workload and its vHSM", func() {
+			w := do(http.MethodPost, "/api/v1/fake", `{"id": "svc-1", "teamId": 7,
+				"confidentialWorkloadId": "0b7f6b57-6f2e-4d5f-9a39-3c6f1c2f8a10", "vhsmAddress": "https://vhsm.example.com"}`)
+
+			Expect(w.Code).To(Equal(http.StatusCreated))
+			Expect(p.created[0].ConfidentialWorkloadID).To(HaveValue(Equal("0b7f6b57-6f2e-4d5f-9a39-3c6f1c2f8a10")))
+			Expect(p.created[0].VHSMAddress).To(HaveValue(Equal("https://vhsm.example.com")))
+		})
+
+		It("accepts a confidential workload without a vHSM address", func() {
+			w := do(http.MethodPost, "/api/v1/fake", `{"id": "svc-1", "teamId": 7, "confidentialWorkloadId": "0b7f6b57-6f2e-4d5f-9a39-3c6f1c2f8a10"}`)
+
+			Expect(w.Code).To(Equal(http.StatusCreated))
+			Expect(p.created[0].VHSMAddress).To(BeNil())
+		})
+
+		It("leaves a service that is not confidential without workload or vHSM", func() {
+			do(http.MethodPost, "/api/v1/fake", body)
+
+			Expect(p.created[0].ConfidentialWorkloadID).To(BeNil())
+			Expect(p.created[0].VHSMAddress).To(BeNil())
+		})
+
+		DescribeTable("rejects an invalid confidential workload",
+			func(fields string) {
+				w := do(http.MethodPost, "/api/v1/fake", `{"id": "svc-1", "teamId": 7, `+fields+`}`)
+
+				Expect(w.Code).To(Equal(http.StatusBadRequest))
+				Expect(p.created).To(BeEmpty())
+			},
+			Entry("workload ID not a UUID", `"confidentialWorkloadId": "not-a-uuid"`),
+			Entry("empty workload ID", `"confidentialWorkloadId": ""`),
+			Entry("vHSM address not a URL", `"confidentialWorkloadId": "0b7f6b57-6f2e-4d5f-9a39-3c6f1c2f8a10", "vhsmAddress": "not a url"`),
+			Entry("relative vHSM address", `"confidentialWorkloadId": "0b7f6b57-6f2e-4d5f-9a39-3c6f1c2f8a10", "vhsmAddress": "/vhsm"`),
+			Entry("vHSM address without a workload", `"vhsmAddress": "https://vhsm.example.com"`),
+		)
+
 		It("rejects a recoverFrom with an invalid backup store", func() {
 			w := do(http.MethodPost, "/api/v1/fake",
 				`{"id": "svc-1", "teamId": 7, "recoverFrom": {"id": "backup-1", "config": {"type": "s3"}}}`)

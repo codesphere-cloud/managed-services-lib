@@ -20,6 +20,11 @@ type CreateRequest[PlanParams, Config, Secrets any] struct {
 	Config          Config
 	Secrets         Secrets
 	RecoverFrom     *model.RecoverFrom
+
+	// ConfidentialWorkloadID is set when the service must run confidentially;
+	// VHSMAddress overrides the cluster's default vHSM. Both are only sent on create.
+	ConfidentialWorkloadID *string
+	VHSMAddress            *string
 }
 
 // UpdateRequest is a decoded PATCH: the service-level fields the contract

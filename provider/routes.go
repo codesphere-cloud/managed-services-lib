@@ -42,6 +42,9 @@ type createBody[PlanParams, Config, Secrets any] struct {
 	Config      Config                     `json:"config"`
 	Secrets     Secrets                    `json:"secrets"`
 	RecoverFrom *model.RecoverFrom         `json:"recoverFrom,omitempty"`
+
+	ConfidentialWorkloadID *string `json:"confidentialWorkloadId" binding:"omitnil,uuid"`
+	VHSMAddress            *string `json:"vhsmAddress" binding:"omitnil,url,excluded_without=ConfidentialWorkloadID"`
 }
 
 type serviceFieldsBackup struct {
@@ -113,6 +116,9 @@ func RegisterRoutes[PlanParams, Config, Secrets, Details, UpdateParams any](
 			Config:          body.Config,
 			Secrets:         body.Secrets,
 			RecoverFrom:     body.RecoverFrom,
+
+			ConfidentialWorkloadID: body.ConfidentialWorkloadID,
+			VHSMAddress:            body.VHSMAddress,
 		}); err != nil {
 			HandleError(c, err)
 			return

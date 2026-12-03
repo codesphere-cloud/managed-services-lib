@@ -106,6 +106,24 @@ var (
 		Version: "v1",
 		Plural:  "jobs",
 	}
+
+	ServiceAccountAPI = APIResource{
+		Group:   "",
+		Version: "v1",
+		Plural:  "serviceaccounts",
+	}
+
+	RoleAPI = APIResource{
+		Group:   "rbac.authorization.k8s.io",
+		Version: "v1",
+		Plural:  "roles",
+	}
+
+	RoleBindingAPI = APIResource{
+		Group:   "rbac.authorization.k8s.io",
+		Version: "v1",
+		Plural:  "rolebindings",
+	}
 )
 
 // Codesphere label keys for managed service resources.
