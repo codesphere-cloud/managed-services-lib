@@ -146,6 +146,23 @@ func (p *Base) ListByLabel(ctx context.Context, api model.APIResource, labelSele
 	return ids, nil
 }
 
+// PatchUnchanged applies patches only while the resource is still obj as read:
+// same UID and generation. A failed check is ErrConflict. The generation only
+// moves with the spec on resources with a status subresource; without one,
+// status writes fail the check too.
+func (p *Base) PatchUnchanged(ctx context.Context, ref model.ResourceRef, obj metav1.Object, patches []model.K8sPatch) error {
+	guarded := append([]model.K8sPatch{
+		{Op: "test", Path: "/metadata/uid", Value: obj.GetUID()},
+		{Op: "test", Path: "/metadata/generation", Value: obj.GetGeneration()},
+	}, patches...)
+	err := p.K8sClient.Patch(ctx, ref, guarded)
+	// A failed test op comes back as either, depending on the API server.
+	if errors.Is(err, client.ErrResourceInvalid) || errors.Is(err, client.ErrResourceConflict) {
+		return fmt.Errorf("%w: the service changed while the request was handled, check its status and retry", ErrConflict)
+	}
+	return err
+}
+
 // StoredReplicas reads the replica count stored in the given annotation on the
 // referenced resource, used to restore the desired count on unpause. It falls back
 // to DefaultPausedReplicas when the annotation is absent or unparseable.
