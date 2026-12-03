@@ -13,13 +13,13 @@ import (
 
 var _ = Describe("Config", func() {
 	Describe("Resolve", func() {
-		full := coco.Config{VHSMURL: "https://default", StorageClass: "confidential"}
+		full := coco.Config{VHSMURL: "https://default", StorageClass: "confidential", SecretSyncImage: "registry.example.com/secret-sync:1"}
 
 		It("prefers the requested vHSM", func() {
 			c, err := full.Resolve(new("https://requested"))
 
 			Expect(err).NotTo(HaveOccurred())
-			Expect(c).To(Equal(coco.Config{VHSMURL: "https://requested", StorageClass: "confidential"}))
+			Expect(c).To(Equal(coco.Config{VHSMURL: "https://requested", StorageClass: "confidential", SecretSyncImage: "registry.example.com/secret-sync:1"}))
 		})
 
 		It("falls back to the default vHSM", func() {
@@ -38,6 +38,7 @@ var _ = Describe("Config", func() {
 			},
 			Entry("vHSM", func(c *coco.Config) { c.VHSMURL = "" }, "Please specify a vhsmAddress"),
 			Entry("storage class", func(c *coco.Config) { c.StorageClass = "" }, "Confidential storage class not defined"),
+			Entry("secret sync image", func(c *coco.Config) { c.SecretSyncImage = "" }, "Secret sync image not defined"),
 		)
 	})
 })
