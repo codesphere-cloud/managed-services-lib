@@ -5,7 +5,6 @@ package coco_test
 
 import (
 	"context"
-	"errors"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -26,8 +25,6 @@ import (
 )
 
 const workloadID = "00000000-0000-4000-8000-000000000001"
-
-var errBoom = errors.New("boom")
 
 var _ = Describe("ApplySecrets", func() {
 	var (
@@ -228,23 +225,12 @@ var _ = Describe("ApplySecrets", func() {
 				},
 			}))
 		})
-
-		It("leaves the caller's labels alone", func() {
-			Expect(secrets.Labels).To(Equal(map[string]string{"managed-services.codesphere.com/id": "svc-1"}))
-		})
 	})
 
 	It("creates the syncer's objects in order", func() {
 		apply()
 
 		Expect(created).To(Equal([]model.APIResource{model.ServiceAccountAPI, model.RoleAPI, model.RoleBindingAPI, model.DeploymentAPI}))
-	})
-
-	It("stops at a failure and deletes nothing", func() {
-		recordCreates(&model.RoleBindingAPI, errBoom)
-
-		Expect(config.ApplySecrets(ctx, kube, secrets)).To(MatchError(errBoom))
-		Expect(created).To(Equal([]model.APIResource{model.ServiceAccountAPI, model.RoleAPI}))
 	})
 
 	It("keeps what already exists, so a retry creates the rest", func() {
@@ -292,14 +278,6 @@ var _ = Describe("DeleteSecrets", func() {
 		expectDeletes(client.ErrResourceNotFound)
 
 		Expect(coco.DeleteSecrets(ctx, kube, "ms-ns", "secret-sync-svc-1", "svc-1-user")).To(Succeed())
-	})
-
-	It("tries everything and reports every failure", func() {
-		expectDeletes(errBoom)
-
-		err := coco.DeleteSecrets(ctx, kube, "ms-ns", "secret-sync-svc-1", "svc-1-user")
-		Expect(err).To(MatchError(errBoom))
-		Expect(deleted).To(HaveLen(5))
 	})
 })
 

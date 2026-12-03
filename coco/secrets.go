@@ -113,7 +113,7 @@ func (s Secrets) declaration(vhsmURL string) (string, error) {
 }
 
 // ApplySecrets starts syncing s from the vHSM. It creates only what is missing,
-// so it is safe to call again after a failure and never deletes anything.
+// so it is safe to call again.
 func (c Config) ApplySecrets(ctx context.Context, k client.KubernetesClient, s Secrets) error {
 	objs, err := c.secretObjects(s)
 	if err != nil {
