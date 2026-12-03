@@ -1,7 +1,9 @@
 all: true
 dir: "{{.InterfaceDir}}/mocks"
-mockname: "Mock{{.InterfaceName}}"
-outpkg: "mocks"
+filename: "mock_{{.InterfaceName}}.go"
+structname: "Mock{{.InterfaceName}}"
+pkgname: "mocks"
+template: testify
 packages:
   github.com/codesphere-cloud/managed-services-lib/client:
     interfaces:
