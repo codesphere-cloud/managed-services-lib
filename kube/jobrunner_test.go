@@ -85,6 +85,8 @@ var _ = Describe("JobRunner", func() {
 		k8s    ctrlclient.Client
 		runner kube.JobRunner
 		spec   kube.JobSpec
+		// jobDeleteOpts records the options of the last Job delete.
+		jobDeleteOpts ctrlclient.DeleteOptions
 	)
 	key := ctrlclient.ObjectKey{Namespace: "jobs-ns", Name: "s3-backup-x"}
 
@@ -100,6 +102,10 @@ var _ = Describe("JobRunner", func() {
 			},
 			Delete: func(ctx context.Context, c ctrlclient.WithWatch, obj ctrlclient.Object, opts ...ctrlclient.DeleteOption) error {
 				calls = append(calls, "delete "+kind(c, obj))
+				if _, ok := obj.(*batchv1.Job); ok {
+					jobDeleteOpts = ctrlclient.DeleteOptions{}
+					jobDeleteOpts.ApplyOptions(opts)
+				}
 				return c.Delete(ctx, obj, opts...)
 			},
 		}).Build()
@@ -272,6 +278,13 @@ var _ = Describe("JobRunner", func() {
 			Expect(calls).To(Equal([]string{"delete job", "delete secret"}))
 			Expect(apierrors.IsNotFound(k8s.Get(ctx, key, &batchv1.Job{}))).To(BeTrue())
 			Expect(apierrors.IsNotFound(k8s.Get(ctx, key, &corev1.Secret{}))).To(BeTrue())
+		})
+
+		It("deletes the job's pods with it", func() {
+			build(jobWithStatus(batchv1.JobStatus{}))
+
+			Expect(runner.Delete(ctx, "jobs-ns", "s3-backup-x")).To(Succeed())
+			Expect(jobDeleteOpts.PropagationPolicy).To(HaveValue(Equal(metav1.DeletePropagationBackground)))
 		})
 
 		It("tolerates a job and secret that do not exist", func() {
