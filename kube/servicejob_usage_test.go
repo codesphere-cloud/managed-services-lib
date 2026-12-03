@@ -30,7 +30,7 @@ func runningJob(name, namespace string) *batchv1.Job {
 
 // This suite is a worked example of how a provider dispatches detached work:
 // build the spec with ServiceJob (which applies the naming + label conventions),
-// then Run/State/Delete it through Base.Jobs (a kube.JobRunner). It covers the
+// then Run/State/Delete it through a kube.JobRunner. It covers the
 // three operations a provider actually runs as Jobs — take backup, delete
 // backup, and restore-on-create — plus polling and cleanup.
 var _ = Describe("Dispatching operations with ServiceJob + JobRunner", func() {

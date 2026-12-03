@@ -119,8 +119,9 @@ multiple services in a namespace match the same PVC, that sample is omitted and
 an error is returned.
 
 Packages `api`, `provider`, `model` and `client` do not depend on Kubernetes. A provider that runs
-on Kubernetes uses package `kube` too: embed `kube.Base` for the shared dependencies (Kubernetes
-client, logger) and helpers.
+on Kubernetes uses package `kube` too: the provider keeps its own `kube.KubernetesClient`, logger
+and, if it runs Jobs, a `kube.JobRunner`. The helpers `kube.FindServiceNamespace`, `ListByLabel`,
+`StoredReplicas` and `PatchUnchanged` take the client as their first argument after the context.
 
 Backups are an **opt-in capability**:
 
@@ -153,7 +154,7 @@ nothing is pending, and calls `RegisterMaintenanceRoutes`. Each pending `model.M
 a user-facing `Description` that says how the service is disrupted. `POST /{id}/maintenance` applies
 all of them at once and answers `202` before the rollout finishes; return `ErrServiceUnavailable`
 (`503`) while the service is not healthy enough for it, and `ErrConflict` (`409`) while it is busy
-or changed meanwhile. `kube.Base.PatchUnchanged` returns `ErrConflict` if the resource changed since it
+or changed meanwhile. `kube.PatchUnchanged` returns `ErrConflict` if the resource changed since it
 was read.
 
 ## Wiring
@@ -182,7 +183,7 @@ server.Run()
 
 Some operations (backups, restores, migrations) are easier to run as one-shot Kubernetes Jobs, detached from the provider pod.
 
-- `kube.JobRunner` (also on `kube.Base` as `Jobs`) — `Run` / `State` / `Delete` / `Replace` a one-shot Job, with an optional owned credentials Secret injected via `secretKeyRef`.
+- `kube.JobRunner` (`kube.NewJobRunner(k8s)`) — `Run` / `State` / `Delete` / `Replace` a one-shot Job, with an optional owned credentials Secret injected via `secretKeyRef`.
 - `kube.ServiceJob` / `ServiceJobSpec` — build a `JobSpec` with a consistent name (`<operation>-<key>`) and identity labels; `BackupStatusFromJob` / `OperationStatusFromJob` map a Job's state to a status.
 
 ```go
@@ -192,7 +193,7 @@ spec := kube.ServiceJobSpec(kube.ServiceJob{
 	Env: env, Secrets: secrets, // whatever your image reads
 	ImagePullSecrets: []string{"regcred"}, // for a private registry
 })
-err := p.Jobs.Run(ctx, ns, spec)
+err := p.jobs.Run(ctx, ns, spec) // p.jobs is the provider's kube.JobRunner
 ```
 
 See the package docs and `kube/servicejob_usage_test.go` for details.
