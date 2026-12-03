@@ -175,6 +175,10 @@ func (c Config) secretObjects(s Secrets) ([]object, error) {
 	if s.WorkloadID == "" || c.VHSMURL == "" || s.Namespace == "" || s.Name == "" {
 		return nil, errors.New("secret sync needs a workload ID, vHSM URL, namespace and name")
 	}
+	// An empty ResourceNames would let the syncer read every Secret in the namespace.
+	if len(s.Secrets) == 0 {
+		return nil, errors.New("secret sync needs at least one Secret")
+	}
 	decl, err := s.declaration(c.VHSMURL)
 	if err != nil {
 		return nil, err

@@ -138,6 +138,7 @@ var _ = Describe("ApplySecrets", func() {
 		Entry("namespace", func(_ *coco.Config, s *coco.Secrets) { s.Namespace = "" }),
 		Entry("name", func(_ *coco.Config, s *coco.Secrets) { s.Name = "" }),
 		Entry("image", func(c *coco.Config, _ *coco.Secrets) { c.SecretSyncImage = "" }),
+		Entry("secrets", func(_ *coco.Config, s *coco.Secrets) { s.Secrets = nil }),
 	)
 
 	Describe("the syncer", func() {
