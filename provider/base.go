@@ -146,10 +146,8 @@ func (p *Base) ListByLabel(ctx context.Context, api model.APIResource, labelSele
 	return ids, nil
 }
 
-// PatchUnchanged applies patches only while the resource is still obj as read:
-// same UID and generation. A failed check is ErrConflict. The generation only
-// moves with the spec on resources with a status subresource; without one,
-// status writes fail the check too.
+// PatchUnchanged applies patches only if obj's UID and generation are unchanged.
+// Without a status subresource, status writes bump the generation too.
 func (p *Base) PatchUnchanged(ctx context.Context, ref model.ResourceRef, obj metav1.Object, patches []model.K8sPatch) error {
 	guarded := append([]model.K8sPatch{
 		{Op: "test", Path: "/metadata/uid", Value: obj.GetUID()},

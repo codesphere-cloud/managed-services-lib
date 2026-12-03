@@ -24,19 +24,16 @@ var _ = Describe("PatchUnchanged", func() {
 	var (
 		kube *mocks.MockKubernetesClient
 		base *provider.Base
-		ctx  context.Context
-		ref  model.ResourceRef
-		obj  *metav1.ObjectMeta
 	)
 
 	BeforeEach(func() {
 		kube = mocks.NewMockKubernetesClient(GinkgoT())
 		base = provider.NewBase(kube, slog.New(slog.DiscardHandler))
-		ctx = context.Background()
-		ref = model.ResourceRef{Name: "svc", Namespace: "rg-1"}
-		obj = &metav1.ObjectMeta{UID: "uid-1", Generation: 3}
 	})
 
+	ctx := context.Background()
+	ref := model.ResourceRef{Name: "svc", Namespace: "rg-1"}
+	obj := &metav1.ObjectMeta{UID: "uid-1", Generation: 3}
 	change := []model.K8sPatch{{Op: "replace", Path: "/spec/image", Value: "new"}}
 
 	It("tests the UID and generation it read before the change", func() {
