@@ -6,7 +6,6 @@ package kube_test
 import (
 	"context"
 	"errors"
-	"log/slog"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -41,13 +40,11 @@ var _ = Describe("ParseSizeMiB", func() {
 
 var _ = Describe("PatchUnchanged", func() {
 	var (
-		k8s  *mocks.MockKubernetesClient
-		base *kube.Base
+		k8s *mocks.MockKubernetesClient
 	)
 
 	BeforeEach(func() {
 		k8s = mocks.NewMockKubernetesClient(GinkgoT())
-		base = kube.NewBase(k8s, slog.New(slog.DiscardHandler))
 	})
 
 	ctx := context.Background()
@@ -62,14 +59,14 @@ var _ = Describe("PatchUnchanged", func() {
 			{Op: "replace", Path: "/spec/image", Value: "new"},
 		}).Return(nil).Once()
 
-		Expect(base.PatchUnchanged(ctx, ref, obj, change)).To(Succeed())
+		Expect(kube.PatchUnchanged(ctx, k8s, ref, obj, change)).To(Succeed())
 	})
 
 	DescribeTable("reports a failed check as a conflict",
 		func(patchErr error) {
 			k8s.EXPECT().Patch(ctx, ref, mock.Anything).Return(patchErr).Once()
 
-			Expect(base.PatchUnchanged(ctx, ref, obj, change)).To(MatchError(provider.ErrConflict))
+			Expect(kube.PatchUnchanged(ctx, k8s, ref, obj, change)).To(MatchError(provider.ErrConflict))
 		},
 		Entry("as invalid", client.ErrResourceInvalid),
 		Entry("as a conflict", client.ErrResourceConflict),
@@ -79,6 +76,6 @@ var _ = Describe("PatchUnchanged", func() {
 		boom := errors.New("boom")
 		k8s.EXPECT().Patch(ctx, ref, mock.Anything).Return(boom).Once()
 
-		Expect(base.PatchUnchanged(ctx, ref, obj, change)).To(MatchError(boom))
+		Expect(kube.PatchUnchanged(ctx, k8s, ref, obj, change)).To(MatchError(boom))
 	})
 })
