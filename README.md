@@ -118,7 +118,14 @@ Expressions match entire PVC names and only within the service's namespace. If
 multiple services in a namespace match the same PVC, that sample is omitted and
 an error is returned.
 
-Embed `provider.Base` for the shared dependencies (Kubernetes client, logger) and helpers.
+Package `provider` holds the contract: the interfaces, request types and errors. It depends on
+neither gin nor Kubernetes. Package `api` serves it over HTTP. Packages `api`, `provider`, `model`
+and `client` do not depend on Kubernetes. A provider that runs on Kubernetes uses package `kube`
+too, which also holds the label keys and conventions such as `kube.NamespaceForTeam`. The provider
+keeps its own `kube.KubernetesClient`, logger and, if it runs Jobs, a `kube.JobRunner`. The helpers `kube.FindServiceNamespace`, `ListByLabel`,
+`StoredReplicas` and `PatchUnchanged` take the client as their first argument after the context.
+Errors that `HandleError` does not know go to the mappers passed to `api.RegisterRoutes`, in
+order, and answer a generic `500` if none maps them.
 
 Backups are an **opt-in capability**:
 
@@ -136,7 +143,7 @@ type Backups interface {
 The same store arrives in `CreateRequest.RecoverFrom`, which names either a backup `ID` or, for
 point-in-time recovery, a source `MsID` and `Time`. Both are validated against their `binding`
 tags before your provider is called. A provider that supports backups implements `Backups` and
-calls `RegisterBackupRoutes`.
+gets its routes from `RegisterRoutes`.
 
 Maintenance is opt-in the same way:
 
@@ -147,26 +154,24 @@ type Maintenance interface {
 ```
 
 A provider that implements it sets `Maintenance` on every status it returns, to an empty list when
-nothing is pending, and calls `RegisterMaintenanceRoutes`. Each pending `model.MaintenanceItem` has
+nothing is pending, and gets the route from `RegisterRoutes`. Each pending `model.MaintenanceItem` has
 a user-facing `Description` that says how the service is disrupted. `POST /{id}/maintenance` applies
 all of them at once and answers `202` before the rollout finishes; return `ErrServiceUnavailable`
 (`503`) while the service is not healthy enough for it, and `ErrConflict` (`409`) while it is busy
-or changed meanwhile. `Base.PatchUnchanged` returns `ErrConflict` if the resource changed since it
+or changed meanwhile. `kube.PatchUnchanged` returns `ErrConflict` if the resource changed since it
 was read.
 
 ## Wiring
 
 ```go
 cfg, _ := config.Load()
-k8s, _ := client.NewKubernetesClient(cfg.Kubeconfig)
+k8s, _ := kube.NewKubernetesClient(cfg.Kubeconfig)
 logger := slog.Default()
 
 routes := map[string]func(*gin.RouterGroup){
 	"mysvc": func(g *gin.RouterGroup) {
 		p := mysvc.NewProvider(k8s, logger)
-		provider.RegisterRoutes(g, p)       // CRUD
-		provider.RegisterBackupRoutes(g, p) // backups
-		provider.RegisterMaintenanceRoutes(g, p) // maintenance
+		api.RegisterRoutes(g, p)
 	},
 }
 
@@ -174,26 +179,30 @@ server, _ := api.NewServer(cfg, routes)
 server.Run()
 ```
 
-`RegisterRoutes` mounts the CRUD endpoints under `/api/v1/{name}`; `RegisterBackupRoutes` adds the `/backups` endpoints for providers that implement `Backups`, and `RegisterMaintenanceRoutes` adds `/{id}/maintenance` for those that implement `Maintenance`.
+`RegisterRoutes` mounts the CRUD endpoints under `/api/v1/{name}`, the `/backups` endpoints if the
+provider implements `Backups`, and `/{id}/maintenance` if it implements `Maintenance`. Assert the
+capabilities you mean to offer, e.g. `var _ provider.Backups = (*Provider)(nil)`, so a changed
+method signature fails to compile instead of dropping the routes.
 
 ## Detached Jobs
 
 Some operations (backups, restores, migrations) are easier to run as one-shot Kubernetes Jobs, detached from the provider pod.
 
-- `client.JobRunner` (also on `provider.Base` as `Jobs`) — `Run` / `State` / `Delete` / `Replace` a one-shot Job, with an optional owned credentials Secret injected via `secretKeyRef`.
-- `provider.ServiceJob` / `ServiceJobSpec` — build a `JobSpec` with a consistent name (`<operation>-<key>`) and identity labels; `BackupStatusFromJob` / `OperationStatusFromJob` map a Job's state to a status.
+- `kube.JobRunner` (`kube.NewJobRunner(k8s)`) — `Run` / `State` / `Delete` / `Replace` a one-shot Job, with an optional owned credentials Secret injected via `secretKeyRef`.
+- `kube.ServiceJob` — its `Spec` names a `JobSpec` `<operation>-<key>` and adds the service's identity labels; `BackupStatusFromJob` maps a Job's state to the backup status.
 
 ```go
-spec := provider.ServiceJobSpec(provider.ServiceJob{
-	Operation: provider.JobOpBackup, MsID: id, MsName: name, Key: backupID,
+spec := kube.ServiceJob{
+	Operation: kube.JobOpBackup, MsID: id, MsName: name, Key: backupID,
+}.Spec(kube.JobSpec{
 	Image: img, Command: []string{"/backup"},
 	Env: env, Secrets: secrets, // whatever your image reads
 	ImagePullSecrets: []string{"regcred"}, // for a private registry
 })
-err := p.Jobs.Run(ctx, ns, spec)
+err := p.jobs.Run(ctx, ns, spec) // p.jobs is the provider's kube.JobRunner
 ```
 
-See the package docs and `provider/servicejob_usage_test.go` for details.
+See the package docs and `kube/servicejob_usage_test.go` for details.
 
 ## Confidential compute
 

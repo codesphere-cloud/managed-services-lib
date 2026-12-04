@@ -1,12 +1,11 @@
 // Copyright (c) Codesphere Inc.
 // SPDX-License-Identifier: Apache-2.0
 
-package client
+package kube
 
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 
@@ -23,21 +22,89 @@ import (
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/clientcmd"
 
-	"github.com/codesphere-cloud/managed-services-lib/model"
+	"github.com/codesphere-cloud/managed-services-lib/client"
 )
 
+// APIResource identifies a Kubernetes API resource.
+type APIResource struct {
+	// Group is the API group.
+	Group string
+
+	// Version is the API version.
+	Version string
+
+	// Plural is the plural resource name.
+	Plural string
+}
+
+// ResourceRef identifies a specific Kubernetes resource.
+type ResourceRef struct {
+	APIResource
+
+	// Name is the resource name.
+	Name string
+
+	// Namespace is the resource namespace (empty for cluster-scoped resources).
+	Namespace string
+}
+
+// ListOptions specifies options for listing resources.
+type ListOptions struct {
+	APIResource
+
+	// Namespace limits the list to a specific namespace.
+	Namespace string
+
+	// LabelSelector filters by label selector.
+	LabelSelector string
+
+	// FieldSelector filters by field selector.
+	FieldSelector string
+}
+
+// Common Kubernetes API resources.
 var (
-	// ErrResourceNotFound is returned when a resource is not found.
-	ErrResourceNotFound = errors.New("resource not found")
+	SecretAPI = APIResource{
+		Group:   "",
+		Version: "v1",
+		Plural:  "secrets",
+	}
 
-	// ErrResourceConflict is returned when a resource already exists.
-	ErrResourceConflict = errors.New("resource conflict")
+	PodAPI = APIResource{
+		Group:   "",
+		Version: "v1",
+		Plural:  "pods",
+	}
 
-	// ErrResourceInvalid is returned when a resource is invalid.
-	ErrResourceInvalid = errors.New("resource invalid")
+	ServiceAPI = APIResource{
+		Group:   "",
+		Version: "v1",
+		Plural:  "services",
+	}
 
-	// ErrKubernetesRequestFailed is returned when a Kubernetes API request fails.
-	ErrKubernetesRequestFailed = errors.New("kubernetes request failed")
+	DeploymentAPI = APIResource{
+		Group:   "apps",
+		Version: "v1",
+		Plural:  "deployments",
+	}
+
+	StatefulSetAPI = APIResource{
+		Group:   "apps",
+		Version: "v1",
+		Plural:  "statefulsets",
+	}
+
+	PersistentVolumeClaimAPI = APIResource{
+		Group:   "",
+		Version: "v1",
+		Plural:  "persistentvolumeclaims",
+	}
+
+	JobAPI = APIResource{
+		Group:   "batch",
+		Version: "v1",
+		Plural:  "jobs",
+	}
 )
 
 // KubernetesClient defines the interface for Kubernetes operations.
@@ -45,13 +112,13 @@ var (
 //go:generate go tool mockery
 type KubernetesClient interface {
 	// Create creates a new resource.
-	Create(ctx context.Context, api model.APIResource, namespace string, obj *unstructured.Unstructured) (*unstructured.Unstructured, error)
+	Create(ctx context.Context, api APIResource, namespace string, obj *unstructured.Unstructured) (*unstructured.Unstructured, error)
 
 	// Get retrieves a resource by reference.
-	Get(ctx context.Context, ref model.ResourceRef) (*unstructured.Unstructured, error)
+	Get(ctx context.Context, ref ResourceRef) (*unstructured.Unstructured, error)
 
 	// List lists resources matching the options.
-	List(ctx context.Context, opts model.ListOptions) (*unstructured.UnstructuredList, error)
+	List(ctx context.Context, opts ListOptions) (*unstructured.UnstructuredList, error)
 
 	// GetJob retrieves a Job as a typed object. Prefer it over Get for Jobs.
 	GetJob(ctx context.Context, namespace, name string) (*batchv1.Job, error)
@@ -60,10 +127,10 @@ type KubernetesClient interface {
 	ListPods(ctx context.Context, namespace, labelSelector string) ([]corev1.Pod, error)
 
 	// Patch patches a resource with JSON patches.
-	Patch(ctx context.Context, ref model.ResourceRef, patches []model.K8sPatch) error
+	Patch(ctx context.Context, ref ResourceRef, patches []PatchOp) error
 
 	// Delete deletes a resource by reference.
-	Delete(ctx context.Context, ref model.ResourceRef) error
+	Delete(ctx context.Context, ref ResourceRef) error
 
 	// GetPodLogs retrieves logs from a pod.
 	GetPodLogs(ctx context.Context, namespace, podName, container string, tailLines int64) (string, error)
@@ -143,7 +210,7 @@ func NewKubernetesClientFromConfig(config *rest.Config) (KubernetesClient, error
 	}, nil
 }
 
-func (c *kubernetesClientImpl) Create(ctx context.Context, api model.APIResource, namespace string, obj *unstructured.Unstructured) (*unstructured.Unstructured, error) {
+func (c *kubernetesClientImpl) Create(ctx context.Context, api APIResource, namespace string, obj *unstructured.Unstructured) (*unstructured.Unstructured, error) {
 	gvr := toGVR(api)
 	var result *unstructured.Unstructured
 	var err error
@@ -160,7 +227,7 @@ func (c *kubernetesClientImpl) Create(ctx context.Context, api model.APIResource
 	return result, nil
 }
 
-func (c *kubernetesClientImpl) Get(ctx context.Context, ref model.ResourceRef) (*unstructured.Unstructured, error) {
+func (c *kubernetesClientImpl) Get(ctx context.Context, ref ResourceRef) (*unstructured.Unstructured, error) {
 	gvr := toGVR(ref.APIResource)
 	var result *unstructured.Unstructured
 	var err error
@@ -177,7 +244,7 @@ func (c *kubernetesClientImpl) Get(ctx context.Context, ref model.ResourceRef) (
 	return result, nil
 }
 
-func (c *kubernetesClientImpl) List(ctx context.Context, opts model.ListOptions) (*unstructured.UnstructuredList, error) {
+func (c *kubernetesClientImpl) List(ctx context.Context, opts ListOptions) (*unstructured.UnstructuredList, error) {
 	gvr := toGVR(opts.APIResource)
 	listOpts := metav1.ListOptions{
 		LabelSelector: opts.LabelSelector,
@@ -215,7 +282,7 @@ func (c *kubernetesClientImpl) ListPods(ctx context.Context, namespace, labelSel
 	return result.Items, nil
 }
 
-func (c *kubernetesClientImpl) Patch(ctx context.Context, ref model.ResourceRef, patches []model.K8sPatch) error {
+func (c *kubernetesClientImpl) Patch(ctx context.Context, ref ResourceRef, patches []PatchOp) error {
 	gvr := toGVR(ref.APIResource)
 	patchData, err := json.Marshal(patches)
 	if err != nil {
@@ -231,7 +298,7 @@ func (c *kubernetesClientImpl) Patch(ctx context.Context, ref model.ResourceRef,
 	return wrapK8sError(err)
 }
 
-func (c *kubernetesClientImpl) Delete(ctx context.Context, ref model.ResourceRef) error {
+func (c *kubernetesClientImpl) Delete(ctx context.Context, ref ResourceRef) error {
 	gvr := toGVR(ref.APIResource)
 	var err error
 
@@ -278,7 +345,7 @@ func (c *kubernetesClientImpl) DeleteSecret(ctx context.Context, namespace, name
 	return wrapK8sError(err)
 }
 
-func toGVR(api model.APIResource) schema.GroupVersionResource {
+func toGVR(api APIResource) schema.GroupVersionResource {
 	return schema.GroupVersionResource{
 		Group:    api.Group,
 		Version:  api.Version,
@@ -292,13 +359,13 @@ func wrapK8sError(err error) error {
 	}
 
 	if k8serrors.IsNotFound(err) {
-		return fmt.Errorf("%w: %v", ErrResourceNotFound, err)
+		return fmt.Errorf("%w: %v", client.ErrResourceNotFound, err)
 	}
 	if k8serrors.IsAlreadyExists(err) || k8serrors.IsConflict(err) {
-		return fmt.Errorf("%w: %v", ErrResourceConflict, err)
+		return fmt.Errorf("%w: %v", client.ErrResourceConflict, err)
 	}
 	if k8serrors.IsInvalid(err) {
-		return fmt.Errorf("%w: %v", ErrResourceInvalid, err)
+		return fmt.Errorf("%w: %v", client.ErrResourceInvalid, err)
 	}
-	return fmt.Errorf("%w: %v", ErrKubernetesRequestFailed, err)
+	return fmt.Errorf("%w: %v", client.ErrKubernetesRequestFailed, err)
 }
