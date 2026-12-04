@@ -124,6 +124,8 @@ and `client` do not depend on Kubernetes. A provider that runs on Kubernetes use
 too, which also holds the label keys and conventions such as `kube.NamespaceForTeam`. The provider
 keeps its own `kube.KubernetesClient`, logger and, if it runs Jobs, a `kube.JobRunner`. The helpers `kube.FindServiceNamespace`, `ListByLabel`,
 `StoredReplicas` and `PatchUnchanged` take the client as their first argument after the context.
+Errors that `HandleError` does not know go to the mappers passed to `api.RegisterRoutes`, in
+order, and answer a generic `500` if none maps them.
 
 Backups are an **opt-in capability**:
 
@@ -141,7 +143,7 @@ type Backups interface {
 The same store arrives in `CreateRequest.RecoverFrom`, which names either a backup `ID` or, for
 point-in-time recovery, a source `MsID` and `Time`. Both are validated against their `binding`
 tags before your provider is called. A provider that supports backups implements `Backups` and
-calls `RegisterBackupRoutes`.
+gets its routes from `RegisterRoutes`.
 
 Maintenance is opt-in the same way:
 
@@ -152,7 +154,7 @@ type Maintenance interface {
 ```
 
 A provider that implements it sets `Maintenance` on every status it returns, to an empty list when
-nothing is pending, and calls `RegisterMaintenanceRoutes`. Each pending `model.MaintenanceItem` has
+nothing is pending, and gets the route from `RegisterRoutes`. Each pending `model.MaintenanceItem` has
 a user-facing `Description` that says how the service is disrupted. `POST /{id}/maintenance` applies
 all of them at once and answers `202` before the rollout finishes; return `ErrServiceUnavailable`
 (`503`) while the service is not healthy enough for it, and `ErrConflict` (`409`) while it is busy
@@ -169,9 +171,7 @@ logger := slog.Default()
 routes := map[string]func(*gin.RouterGroup){
 	"mysvc": func(g *gin.RouterGroup) {
 		p := mysvc.NewProvider(k8s, logger)
-		api.RegisterRoutes(g, p)            // CRUD
-		api.RegisterBackupRoutes(g, p)      // backups
-		api.RegisterMaintenanceRoutes(g, p) // maintenance
+		api.RegisterRoutes(g, p)
 	},
 }
 
@@ -179,7 +179,10 @@ server, _ := api.NewServer(cfg, routes)
 server.Run()
 ```
 
-`RegisterRoutes` mounts the CRUD endpoints under `/api/v1/{name}`; `RegisterBackupRoutes` adds the `/backups` endpoints for providers that implement `Backups`, and `RegisterMaintenanceRoutes` adds `/{id}/maintenance` for those that implement `Maintenance`.
+`RegisterRoutes` mounts the CRUD endpoints under `/api/v1/{name}`, the `/backups` endpoints if the
+provider implements `Backups`, and `/{id}/maintenance` if it implements `Maintenance`. Assert the
+capabilities you mean to offer, e.g. `var _ provider.Backups = (*Provider)(nil)`, so a changed
+method signature fails to compile instead of dropping the routes.
 
 ## Detached Jobs
 

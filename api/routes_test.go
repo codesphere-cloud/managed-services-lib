@@ -6,6 +6,7 @@ package api_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -117,6 +118,11 @@ const backupStoreJSON = `"config": {"type": "s3", "endpointUrl": "https://s3.exa
 
 var backupStoreConfig = model.BackupStoreConfig{Type: "s3", EndpointURL: "https://s3.example.com", Bucket: "b", AccessKeyID: "k"}
 
+// crudOnly hides the optional capabilities of the provider it wraps.
+type crudOnly struct {
+	provider.Provider[fakeParams, fakeConfig, fakeSecrets, fakeDetails, fakeUpdate]
+}
+
 var _ = Describe("Routes", func() {
 	var (
 		p      *fakeProvider
@@ -140,10 +146,7 @@ var _ = Describe("Routes", func() {
 		gin.SetMode(gin.TestMode)
 		p = &fakeProvider{}
 		router = gin.New()
-		group := router.Group("/api/v1/fake")
-		api.RegisterRoutes(group, p)
-		api.RegisterBackupRoutes(group, p)
-		api.RegisterMaintenanceRoutes(group, p)
+		api.RegisterRoutes(router.Group("/api/v1/fake"), p)
 	})
 
 	Describe("POST /", func() {
@@ -687,13 +690,86 @@ var _ = Describe("Routes", func() {
 			Entry("unknown service", provider.ErrServiceNotFound, http.StatusNotFound),
 			Entry("busy or changed service", fmt.Errorf("%w: backup running", provider.ErrConflict), http.StatusConflict),
 			Entry("unhealthy service", fmt.Errorf("%w: red", provider.ErrServiceUnavailable), http.StatusServiceUnavailable),
+			Entry("unknown error", errors.New("boom"), http.StatusInternalServerError),
 		)
+
+		Context("with error mappers", func() {
+			var first, second error
+
+			mapTo := func(target error, status int, message string) api.ErrorMapper {
+				return func(err error) (int, string, bool) {
+					if errors.Is(err, target) {
+						return status, message, true
+					}
+					return 0, "", false
+				}
+			}
+
+			BeforeEach(func() {
+				first = errors.New("backend a")
+				second = errors.New("backend b")
+				router = gin.New()
+				api.RegisterRoutes(router.Group("/api/v1/fake"), p,
+					mapTo(second, http.StatusTooManyRequests, "slow down"),
+					mapTo(first, http.StatusGone, "gone"),
+					mapTo(first, http.StatusTeapot, "too late"),
+				)
+			})
+
+			It("passes an error a mapper does not map on to the next one", func() {
+				p.maintenanceErr = fmt.Errorf("apply: %w", second)
+
+				w := do(http.MethodPost, "/api/v1/fake/svc-1/maintenance", "")
+
+				Expect(w.Code).To(Equal(http.StatusTooManyRequests))
+				Expect(w.Body.String()).To(MatchJSON(`{"error":"slow down"}`))
+			})
+
+			It("answers with the first mapper that maps the error", func() {
+				p.maintenanceErr = fmt.Errorf("apply: %w", first)
+
+				w := do(http.MethodPost, "/api/v1/fake/svc-1/maintenance", "")
+
+				Expect(w.Code).To(Equal(http.StatusGone))
+				Expect(w.Body.String()).To(MatchJSON(`{"error":"gone"}`))
+			})
+
+			It("answers 500 when no mapper maps the error", func() {
+				p.maintenanceErr = errors.New("boom")
+
+				w := do(http.MethodPost, "/api/v1/fake/svc-1/maintenance", "")
+
+				Expect(w.Code).To(Equal(http.StatusInternalServerError))
+				Expect(w.Body.String()).To(MatchJSON(`{"error":"internal server error"}`))
+			})
+
+			It("answers provider errors before any mapper sees them", func() {
+				p.maintenanceErr = fmt.Errorf("%w: %w", provider.ErrConflict, first)
+
+				w := do(http.MethodPost, "/api/v1/fake/svc-1/maintenance", "")
+
+				Expect(w.Code).To(Equal(http.StatusConflict))
+			})
+		})
 
 		It("keeps the backup routes reachable next to it", func() {
 			w := do(http.MethodPost, "/api/v1/fake/backups/backup-1/status", `{"msId": "svc-1", "teamId": 7, `+backupStoreJSON+`}`)
 
 			Expect(w.Code).To(Equal(http.StatusOK))
 			Expect(p.maintained).To(BeEmpty())
+		})
+	})
+
+	Context("for a provider without backups or maintenance", func() {
+		BeforeEach(func() {
+			router = gin.New()
+			api.RegisterRoutes(router.Group("/api/v1/fake"), crudOnly{p})
+		})
+
+		It("mounts the CRUD routes only", func() {
+			Expect(do(http.MethodGet, "/api/v1/fake", "").Code).To(Equal(http.StatusOK))
+			Expect(do(http.MethodPost, "/api/v1/fake/svc-1/maintenance", "").Code).To(Equal(http.StatusNotFound))
+			Expect(do(http.MethodPost, "/api/v1/fake/backups/backup-1/status", `{}`).Code).To(Equal(http.StatusNotFound))
 		})
 	})
 })

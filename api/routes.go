@@ -62,10 +62,28 @@ type backupBody struct {
 	RetentionDays *int                     `json:"retentionDays,omitempty"`
 }
 
-// RegisterRoutes registers CRUD routes for a managed service provider on the given router group.
+// RegisterRoutes mounts the provider's routes on group: the CRUD routes, the
+// backup routes if p implements provider.Backups, and the maintenance route if
+// it implements provider.Maintenance. Errors go to HandleError with mappers.
 func RegisterRoutes[PlanParams, Config, Secrets, Details, UpdateParams any](
 	group *gin.RouterGroup,
 	p provider.Provider[PlanParams, Config, Secrets, Details, UpdateParams],
+	mappers ...ErrorMapper,
+) {
+	fail := func(c *gin.Context, err error) { HandleError(c, err, mappers...) }
+	registerCRUDRoutes(group, p, fail)
+	if b, ok := any(p).(provider.Backups); ok {
+		registerBackupRoutes(group, b, fail)
+	}
+	if m, ok := any(p).(provider.Maintenance); ok {
+		registerMaintenanceRoutes(group, m, fail)
+	}
+}
+
+func registerCRUDRoutes[PlanParams, Config, Secrets, Details, UpdateParams any](
+	group *gin.RouterGroup,
+	p provider.Provider[PlanParams, Config, Secrets, Details, UpdateParams],
+	fail func(*gin.Context, error),
 ) {
 	// GET / - List all service IDs or get detailed status
 	group.GET("", func(c *gin.Context) {
@@ -74,7 +92,7 @@ func RegisterRoutes[PlanParams, Config, Secrets, Details, UpdateParams any](
 			// List mode - return all service IDs
 			serviceIDs, err := p.List(c.Request.Context())
 			if err != nil {
-				HandleError(c, err)
+				fail(c, err)
 				return
 			}
 			c.JSON(http.StatusOK, serviceIDs)
@@ -89,7 +107,7 @@ func RegisterRoutes[PlanParams, Config, Secrets, Details, UpdateParams any](
 		}
 		status, err := p.GetStatus(c.Request.Context(), modelIDs)
 		if err != nil {
-			HandleError(c, err)
+			fail(c, err)
 			return
 		}
 		c.JSON(http.StatusOK, status)
@@ -121,7 +139,7 @@ func RegisterRoutes[PlanParams, Config, Secrets, Details, UpdateParams any](
 			ConfidentialWorkloadID: body.ConfidentialWorkloadID,
 			VHSMAddress:            body.VHSMAddress,
 		}); err != nil {
-			HandleError(c, err)
+			fail(c, err)
 			return
 		}
 		c.Status(http.StatusCreated)
@@ -161,7 +179,7 @@ func RegisterRoutes[PlanParams, Config, Secrets, Details, UpdateParams any](
 			Backups:         fields.Backups,
 			Params:          args,
 		}); err != nil {
-			HandleError(c, err)
+			fail(c, err)
 			return
 		}
 		c.Status(http.StatusNoContent)
@@ -171,18 +189,14 @@ func RegisterRoutes[PlanParams, Config, Secrets, Details, UpdateParams any](
 	group.DELETE("/:id", func(c *gin.Context) {
 		id := model.ServiceID(c.Param("id"))
 		if err := p.Delete(c.Request.Context(), id); err != nil {
-			HandleError(c, err)
+			fail(c, err)
 			return
 		}
 		c.Status(http.StatusNoContent)
 	})
 }
 
-// RegisterBackupRoutes mounts backup endpoints.
-func RegisterBackupRoutes(
-	group *gin.RouterGroup,
-	b provider.Backups,
-) {
+func registerBackupRoutes(group *gin.RouterGroup, b provider.Backups, fail func(*gin.Context, error)) {
 	// PUT /backups/:id - Take a backup
 	group.PUT("/backups/:id", func(c *gin.Context) {
 		req, err := parseBackup(c)
@@ -192,7 +206,7 @@ func RegisterBackupRoutes(
 		}
 
 		if err := b.TakeBackup(c.Request.Context(), req); err != nil {
-			HandleError(c, err)
+			fail(c, err)
 			return
 		}
 		c.Status(http.StatusAccepted)
@@ -208,7 +222,7 @@ func RegisterBackupRoutes(
 
 		status, err := b.GetBackupStatus(c.Request.Context(), req)
 		if err != nil {
-			HandleError(c, err)
+			fail(c, err)
 			return
 		}
 		c.JSON(http.StatusOK, status)
@@ -223,22 +237,18 @@ func RegisterBackupRoutes(
 		}
 
 		if err := b.DeleteBackup(c.Request.Context(), req); err != nil {
-			HandleError(c, err)
+			fail(c, err)
 			return
 		}
 		c.Status(http.StatusAccepted)
 	})
 }
 
-// RegisterMaintenanceRoutes mounts the maintenance endpoint.
-func RegisterMaintenanceRoutes(
-	group *gin.RouterGroup,
-	m provider.Maintenance,
-) {
+func registerMaintenanceRoutes(group *gin.RouterGroup, m provider.Maintenance, fail func(*gin.Context, error)) {
 	// POST /:id/maintenance - Apply the pending maintenance
 	group.POST("/:id/maintenance", func(c *gin.Context) {
 		if err := m.ApplyMaintenance(c.Request.Context(), model.ServiceID(c.Param("id"))); err != nil {
-			HandleError(c, err)
+			fail(c, err)
 			return
 		}
 		c.Status(http.StatusAccepted)
@@ -266,11 +276,12 @@ func parseBackup(c *gin.Context) (provider.BackupRequest, error) {
 	}, nil
 }
 
-// HandleError handles provider errors and returns appropriate HTTP responses.
-// Domain errors (from providers) pass through their message since providers
-// craft safe, user-facing text. Infrastructure errors use generic messages
-// to avoid leaking Kubernetes internals.
-func HandleError(c *gin.Context, err error) {
+// HandleError answers the provider errors with their own message, since
+// providers craft safe, user-facing text. Any other error is answered by the
+// first of mappers that maps it, else with a generic 500, so backend internals
+// don't leak. RegisterRoutes calls it for every route; call it from routes of
+// your own.
+func HandleError(c *gin.Context, err error, mappers ...ErrorMapper) {
 	switch {
 	case errors.Is(err, provider.ErrServiceNotFound):
 		slog.Warn("client error", "error", err)
@@ -309,7 +320,29 @@ func HandleError(c *gin.Context, err error) {
 		slog.Error("upstream error", "error", err)
 		c.JSON(http.StatusBadGateway, gin.H{"error": "upstream service error"})
 	default:
-		slog.Error("internal error", "error", err)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "internal server error"})
+		_ = c.Error(err)
+		status, message := mapError(err, mappers)
+		c.JSON(status, gin.H{"error": message})
 	}
+}
+
+// ErrorMapper picks the response for an error HandleError does not know, such
+// as one from a backend's client. ok is false to leave err to the next mapper.
+type ErrorMapper func(err error) (status int, message string, ok bool)
+
+func mapError(err error, mappers []ErrorMapper) (status int, message string) {
+	for _, m := range mappers {
+		status, message, ok := m(err)
+		if !ok {
+			continue
+		}
+		if status >= http.StatusInternalServerError {
+			slog.Error("upstream error", "error", err)
+		} else {
+			slog.Warn("client error", "error", err)
+		}
+		return status, message
+	}
+	slog.Error("internal error", "error", err)
+	return http.StatusInternalServerError, "internal server error"
 }
