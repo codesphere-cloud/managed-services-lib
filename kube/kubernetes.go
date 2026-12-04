@@ -25,6 +25,88 @@ import (
 	"github.com/codesphere-cloud/managed-services-lib/client"
 )
 
+// APIResource identifies a Kubernetes API resource.
+type APIResource struct {
+	// Group is the API group.
+	Group string
+
+	// Version is the API version.
+	Version string
+
+	// Plural is the plural resource name.
+	Plural string
+}
+
+// ResourceRef identifies a specific Kubernetes resource.
+type ResourceRef struct {
+	APIResource
+
+	// Name is the resource name.
+	Name string
+
+	// Namespace is the resource namespace (empty for cluster-scoped resources).
+	Namespace string
+}
+
+// ListOptions specifies options for listing resources.
+type ListOptions struct {
+	APIResource
+
+	// Namespace limits the list to a specific namespace.
+	Namespace string
+
+	// LabelSelector filters by label selector.
+	LabelSelector string
+
+	// FieldSelector filters by field selector.
+	FieldSelector string
+}
+
+// Common Kubernetes API resources.
+var (
+	SecretAPI = APIResource{
+		Group:   "",
+		Version: "v1",
+		Plural:  "secrets",
+	}
+
+	PodAPI = APIResource{
+		Group:   "",
+		Version: "v1",
+		Plural:  "pods",
+	}
+
+	ServiceAPI = APIResource{
+		Group:   "",
+		Version: "v1",
+		Plural:  "services",
+	}
+
+	DeploymentAPI = APIResource{
+		Group:   "apps",
+		Version: "v1",
+		Plural:  "deployments",
+	}
+
+	StatefulSetAPI = APIResource{
+		Group:   "apps",
+		Version: "v1",
+		Plural:  "statefulsets",
+	}
+
+	PersistentVolumeClaimAPI = APIResource{
+		Group:   "",
+		Version: "v1",
+		Plural:  "persistentvolumeclaims",
+	}
+
+	JobAPI = APIResource{
+		Group:   "batch",
+		Version: "v1",
+		Plural:  "jobs",
+	}
+)
+
 // KubernetesClient defines the interface for Kubernetes operations.
 //
 //go:generate go tool mockery

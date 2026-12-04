@@ -7,6 +7,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
+	"strconv"
+	"strings"
 
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -15,6 +18,48 @@ import (
 	"github.com/codesphere-cloud/managed-services-lib/model"
 	"github.com/codesphere-cloud/managed-services-lib/provider"
 )
+
+// Codesphere label keys for managed service resources.
+const (
+	// LabelPrefix is the domain prefix for all managed service labels and annotations.
+	LabelPrefix = "managed-services.codesphere.com"
+
+	// ServiceIDLabel is the label key for the managed service ID.
+	ServiceIDLabel = LabelPrefix + "/id"
+
+	// NameLabel is the label key for the managed service name.
+	NameLabel = LabelPrefix + "/name"
+
+	// BackupIDLabel is the label key for a backup ID. Applied to backup Jobs
+	// (alongside ServiceIDLabel) so a service's backups are discoverable.
+	BackupIDLabel = LabelPrefix + "/backup-id"
+
+	// ProviderLabel is the label key for the managed service provider type.
+	ProviderLabel = LabelPrefix + "/provider"
+
+	// TeamIDLabel is the label key for the Codesphere team ID.
+	TeamIDLabel = LabelPrefix + "/team-id"
+)
+
+var invalidLabelValueChars = regexp.MustCompile(`[^A-Za-z0-9_.-]+`)
+
+// labelValueMaxLength is Kubernetes' limit on label values.
+const labelValueMaxLength = 63
+
+// SanitizeLabelValue turns name into a valid Kubernetes label value.
+func SanitizeLabelValue(name string) string {
+	v := invalidLabelValueChars.ReplaceAllString(name, "-")
+	if len(v) > labelValueMaxLength {
+		v = v[:labelValueMaxLength]
+	}
+	// After the replacement, "-", "_" and "." are the only non-alphanumerics left.
+	return strings.Trim(v, "-_.")
+}
+
+// NamespaceForTeam returns the namespace for a given team ID.
+func NamespaceForTeam(teamID int) string {
+	return fmt.Sprintf("rg-%d", teamID)
+}
 
 // FindServiceNamespace discovers the namespace for a service ID by cluster-wide label lookup.
 func FindServiceNamespace(ctx context.Context, k KubernetesClient, api APIResource, providerType string, id model.ServiceID) (string, error) {
@@ -92,4 +137,44 @@ func ParseSizeMiB(s string) int {
 		return 0
 	}
 	return int(q.Value() / (1024 * 1024))
+}
+
+// DefaultPausedReplicas is the replica count providers restore to on unpause when
+// the stored replica count is missing or unparseable.
+const DefaultPausedReplicas = 1
+
+// ReplicasFromAnnotation parses the replica count stored in annotations under key,
+// returning DefaultPausedReplicas when the annotation is missing or not an integer.
+func ReplicasFromAnnotation(annotations map[string]string, key string) int {
+	replicasStr, ok := annotations[key]
+	if !ok {
+		return DefaultPausedReplicas
+	}
+	replicas, err := strconv.Atoi(replicasStr)
+	if err != nil {
+		return DefaultPausedReplicas
+	}
+	return replicas
+}
+
+// PatchOp is a JSON patch operation.
+type PatchOp struct {
+	// Op is the operation (add, remove, replace, move, copy, test).
+	Op string `json:"op"`
+
+	// Path is the JSON pointer to the target location.
+	Path string `json:"path"`
+
+	// Value is the value for add, replace and test operations. It is always
+	// sent, so zero values such as 0 replicas survive encoding.
+	Value interface{} `json:"value"`
+}
+
+// EscapeJSONPointer escapes a string for use as a single JSON Pointer reference
+// token (RFC 6901): "~" becomes "~0" and "/" becomes "~1". The "~" replacement
+// must happen first.
+func EscapeJSONPointer(s string) string {
+	s = strings.ReplaceAll(s, "~", "~0")
+	s = strings.ReplaceAll(s, "/", "~1")
+	return s
 }

@@ -3,7 +3,11 @@
 
 package kube
 
-import "maps"
+import (
+	"maps"
+
+	"github.com/codesphere-cloud/managed-services-lib/model"
+)
 
 // Operation prefixes for detached service Jobs. Each becomes the Job name prefix
 // and identifies the kind of work. Providers running other detached work can use
@@ -75,4 +79,23 @@ func (j ServiceJob) Spec(spec JobSpec) JobSpec {
 	spec.Name = ServiceJobName(j.Operation, j.Key)
 	spec.Labels = labels
 	return spec
+}
+
+// BackupJobName is the name of the Job that takes a backup.
+func BackupJobName(backupID model.BackupId) string {
+	return ServiceJobName(JobOpBackup, string(backupID))
+}
+
+// DeleteBackupJobName is the name of the Job that deletes a backup.
+func DeleteBackupJobName(backupID model.BackupId) string {
+	return ServiceJobName(JobOpDeleteBackup, string(backupID))
+}
+
+// BackupStatusFromJob maps a Job snapshot to the backup status contract.
+func BackupStatusFromJob(s JobState) model.BackupStatus {
+	status := model.BackupStatus{Exists: s.Phase == JobSucceeded}
+	if s.Phase == JobFailed {
+		status.Error = s.Reason
+	}
+	return status
 }
