@@ -8,6 +8,3 @@ packages:
   github.com/codesphere-cloud/managed-services-lib/client:
     interfaces:
       PrometheusClient:
-  github.com/codesphere-cloud/managed-services-lib/kube:
-    interfaces:
-      KubernetesClient:

@@ -5,19 +5,17 @@ package kube
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"sort"
 	"time"
 
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
-	"k8s.io/apimachinery/pkg/runtime"
-	"k8s.io/apimachinery/pkg/types"
-
-	"github.com/codesphere-cloud/managed-services-lib/client"
+	corev1client "k8s.io/client-go/kubernetes/typed/core/v1"
+	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 )
 
 // Defaults applied to a JobSpec when the corresponding field is left zero. A
@@ -111,17 +109,18 @@ type JobSpec struct {
 	Customize func(*batchv1.Job)
 }
 
-// JobRunner dispatches and inspects one-shot Kubernetes Jobs.
-// It is a composed helper written against the KubernetesClient
-// primitives, so it stays unit-testable against a mocked client and is reusable
-// for any detached work (backups, restores, migrations).
+// JobRunner dispatches and inspects one-shot Kubernetes Jobs for any detached
+// work (backups, restores, migrations).
 type JobRunner struct {
-	kube KubernetesClient
+	kube ctrlclient.Client
+	// Reads pod logs, which the controller-runtime client cannot.
+	pods corev1client.PodsGetter
 }
 
-// NewJobRunner returns a JobRunner backed by the given client.
-func NewJobRunner(kube KubernetesClient) JobRunner {
-	return JobRunner{kube: kube}
+// NewJobRunner returns a JobRunner backed by the given clients. Pass a
+// clientset's CoreV1() as pods.
+func NewJobRunner(kube ctrlclient.Client, pods corev1client.PodsGetter) JobRunner {
+	return JobRunner{kube: kube, pods: pods}
 }
 
 // Run dispatches the Job described by spec into namespace. It is idempotent: if
@@ -131,20 +130,14 @@ func NewJobRunner(kube KubernetesClient) JobRunner {
 func (r JobRunner) Run(ctx context.Context, namespace string, spec JobSpec) error {
 	hasSecret := len(spec.Secrets) > 0
 	if hasSecret {
-		if _, err := r.kube.CreateSecret(ctx, namespace, buildJobSecret(spec, namespace)); err != nil &&
-			!errors.Is(err, client.ErrResourceConflict) {
+		if err := r.kube.Create(ctx, buildJobSecret(spec, namespace)); ctrlclient.IgnoreAlreadyExists(err) != nil {
 			return fmt.Errorf("creating credentials secret for job %s: %w", spec.Name, err)
 		}
 	}
 
-	job, err := buildJob(spec, namespace)
-	if err != nil {
-		return fmt.Errorf("building job %s: %w", spec.Name, err)
-	}
-
-	created, err := r.kube.Create(ctx, JobAPI, namespace, job)
-	if err != nil {
-		if errors.Is(err, client.ErrResourceConflict) {
+	job := buildJob(spec, namespace)
+	if err := r.kube.Create(ctx, job); err != nil {
+		if apierrors.IsAlreadyExists(err) {
 			// Job already dispatched; its Secret already exists too. No-op.
 			return nil
 		}
@@ -154,7 +147,7 @@ func (r JobRunner) Run(ctx context.Context, namespace string, spec JobSpec) erro
 	if hasSecret {
 		// Best-effort: adopt the Secret so it is garbage-collected with the Job.
 		// If this fails the Secret is still removed explicitly by Delete.
-		r.adoptSecret(ctx, namespace, spec.Name, created.GetUID())
+		r.adoptSecret(ctx, job)
 	}
 	return nil
 }
@@ -163,9 +156,9 @@ func (r JobRunner) Run(ctx context.Context, namespace string, spec JobSpec) erro
 // exist is reported as JobNotFound with no error. A failed Job's Reason is
 // enriched with the tail of the failed pod's logs when they can be read.
 func (r JobRunner) State(ctx context.Context, namespace, name string) (JobState, error) {
-	job, err := r.kube.GetJob(ctx, namespace, name)
-	if err != nil {
-		if errors.Is(err, client.ErrResourceNotFound) {
+	job := &batchv1.Job{}
+	if err := r.kube.Get(ctx, ctrlclient.ObjectKey{Namespace: namespace, Name: name}, job); err != nil {
+		if apierrors.IsNotFound(err) {
 			return JobState{Phase: JobNotFound}, nil
 		}
 		return JobState{}, fmt.Errorf("getting job %s: %w", name, err)
@@ -194,14 +187,13 @@ func (r JobRunner) State(ctx context.Context, namespace, name string) (JobState,
 // Delete removes the named Job and its credentials Secret. Resources that no
 // longer exist are not an error, so Delete is safe to call unconditionally.
 func (r JobRunner) Delete(ctx context.Context, namespace, name string) error {
-	if err := r.kube.Delete(ctx, ResourceRef{APIResource: JobAPI, Namespace: namespace, Name: name}); err != nil &&
-		!errors.Is(err, client.ErrResourceNotFound) {
+	meta := metav1.ObjectMeta{Namespace: namespace, Name: name}
+	if err := r.kube.Delete(ctx, &batchv1.Job{ObjectMeta: meta}); ctrlclient.IgnoreNotFound(err) != nil {
 		return fmt.Errorf("deleting job %s: %w", name, err)
 	}
 	// The Secret is normally garbage-collected via its owner reference; delete it
 	// explicitly too in case adoption did not happen.
-	if err := r.kube.DeleteSecret(ctx, namespace, name); err != nil &&
-		!errors.Is(err, client.ErrResourceNotFound) {
+	if err := r.kube.Delete(ctx, &corev1.Secret{ObjectMeta: meta}); ctrlclient.IgnoreNotFound(err) != nil {
 		return fmt.Errorf("deleting credentials secret for job %s: %w", name, err)
 	}
 	return nil
@@ -221,15 +213,13 @@ func (r JobRunner) Replace(ctx context.Context, namespace string, spec JobSpec) 
 // adoptSecret patches the Job's owner reference onto its credentials Secret so
 // the Secret is garbage-collected together with the Job.
 // Best-effort: failures are tolerated because Delete removes the Secret explicitly as a fallback.
-func (r JobRunner) adoptSecret(ctx context.Context, namespace, name string, jobUID types.UID) {
-	owner := []metav1.OwnerReference{{
-		APIVersion: "batch/v1",
-		Kind:       "Job",
-		Name:       name,
-		UID:        jobUID,
-	}}
-	_ = r.kube.Patch(ctx, ResourceRef{APIResource: SecretAPI, Namespace: namespace, Name: name},
-		[]PatchOp{{Op: "add", Path: "/metadata/ownerReferences", Value: owner}})
+func (r JobRunner) adoptSecret(ctx context.Context, job *batchv1.Job) {
+	secret := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Namespace: job.Namespace, Name: job.Name}}
+	patch := ctrlclient.MergeFrom(secret.DeepCopy())
+	if err := controllerutil.SetOwnerReference(job, secret, r.kube.Scheme()); err != nil {
+		return
+	}
+	_ = r.kube.Patch(ctx, secret, patch)
 }
 
 // failureReason returns the Job's failure condition message, enriched with the
@@ -253,26 +243,31 @@ func (r JobRunner) failureReason(ctx context.Context, job *batchv1.Job) string {
 // may never have started (e.g. ImagePullBackOff) and have no logs at all.
 // Best-effort: any error yields an empty string.
 func (r JobRunner) failedPodLogs(ctx context.Context, namespace, jobName string) string {
-	pods, err := r.kube.ListPods(ctx, namespace, "job-name="+jobName)
-	if err != nil {
+	var list corev1.PodList
+	if err := r.kube.List(ctx, &list, ctrlclient.InNamespace(namespace), ctrlclient.MatchingLabels{"job-name": jobName}); err != nil {
 		return ""
 	}
+	pods := list.Items
 	// Kubernetes does not guarantee list item order, so sort by creation timestamp
 	// to try the newest pod(s) first.
 	sort.Slice(pods, func(i, j int) bool {
 		ti, tj := pods[i].CreationTimestamp, pods[j].CreationTimestamp
 		return tj.Before(&ti)
 	})
+	tail := failureLogTailLines
 	for _, pod := range pods {
-		logs, err := r.kube.GetPodLogs(ctx, namespace, pod.Name, jobContainerName, failureLogTailLines)
-		if err == nil && logs != "" {
-			return logs
+		logs, err := r.pods.Pods(namespace).GetLogs(pod.Name, &corev1.PodLogOptions{
+			Container: jobContainerName,
+			TailLines: &tail,
+		}).DoRaw(ctx)
+		if err == nil && len(logs) > 0 {
+			return string(logs)
 		}
 	}
 	return ""
 }
 
-func buildJob(spec JobSpec, namespace string) (*unstructured.Unstructured, error) {
+func buildJob(spec JobSpec, namespace string) *batchv1.Job {
 	ttl := int32(durationSeconds(spec.TTL, DefaultJobTTL))
 	deadline := durationSeconds(spec.Timeout, DefaultJobTimeout)
 	backoff := DefaultJobBackoffLimit
@@ -281,7 +276,6 @@ func buildJob(spec JobSpec, namespace string) (*unstructured.Unstructured, error
 	}
 
 	job := &batchv1.Job{
-		TypeMeta:   metav1.TypeMeta{APIVersion: "batch/v1", Kind: "Job"},
 		ObjectMeta: metav1.ObjectMeta{Name: spec.Name, Namespace: namespace, Labels: spec.Labels},
 		Spec: batchv1.JobSpec{
 			TTLSecondsAfterFinished: &ttl,
@@ -311,12 +305,7 @@ func buildJob(spec JobSpec, namespace string) (*unstructured.Unstructured, error
 	if spec.Customize != nil {
 		spec.Customize(job)
 	}
-
-	m, err := runtime.DefaultUnstructuredConverter.ToUnstructured(job)
-	if err != nil {
-		return nil, fmt.Errorf("converting job to unstructured: %w", err)
-	}
-	return &unstructured.Unstructured{Object: m}, nil
+	return job
 }
 
 func buildJobSecret(spec JobSpec, namespace string) *corev1.Secret {
