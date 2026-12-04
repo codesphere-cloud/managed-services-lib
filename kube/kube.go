@@ -23,7 +23,6 @@ import (
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
 	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
-	"sigs.k8s.io/controller-runtime/pkg/client/apiutil"
 	ctrlconfig "sigs.k8s.io/controller-runtime/pkg/client/config"
 
 	"github.com/codesphere-cloud/managed-services-lib/model"
@@ -159,45 +158,6 @@ func ListByLabel(ctx context.Context, r ctrlclient.Reader, gvk schema.GroupVersi
 	return ids, nil
 }
 
-// PatchUnchanged applies patches to obj only if its UID and generation are
-// unchanged since obj was read, and stores the patched object in obj.
-// Without a status subresource, status writes bump the generation too.
-func PatchUnchanged(ctx context.Context, c ctrlclient.Client, obj ctrlclient.Object, patches []PatchOp) error {
-	uid, generation := obj.GetUID(), obj.GetGeneration()
-	data, err := json.Marshal(append([]PatchOp{
-		{Op: "test", Path: "/metadata/uid", Value: uid},
-		{Op: "test", Path: "/metadata/generation", Value: generation},
-	}, patches...))
-	if err != nil {
-		return fmt.Errorf("encoding patch: %w", err)
-	}
-	err = c.Patch(ctx, obj, ctrlclient.RawPatch(types.JSONPatchType, data))
-	if err == nil {
-		return nil
-	}
-	// The API server answers a failed test op like any patch it cannot apply,
-	// so look at the object to tell a concurrent change from a bad patch.
-	if apierrors.IsConflict(err) || changedSince(ctx, c, obj, uid, generation) {
-		return fmt.Errorf("%w: the service changed while the request was handled, check its status and retry", provider.ErrConflict)
-	}
-	return err
-}
-
-// changedSince reports whether obj is gone or its UID or generation moved on.
-func changedSince(ctx context.Context, r ctrlclient.Client, obj ctrlclient.Object, uid types.UID, generation int64) bool {
-	gvk, err := apiutil.GVKForObject(obj, r.Scheme())
-	if err != nil {
-		return false
-	}
-	current := &metav1.PartialObjectMetadata{}
-	current.SetGroupVersionKind(gvk)
-	err = r.Get(ctx, ctrlclient.ObjectKeyFromObject(obj), current)
-	if apierrors.IsNotFound(err) {
-		return true
-	}
-	return err == nil && (current.GetUID() != uid || current.GetGeneration() != generation)
-}
-
 // StoredReplicas reads the replica count stored in the given annotation on the
 // object of kind gvk, used to restore the desired count on unpause. It falls back
 // to DefaultPausedReplicas when the annotation is absent or unparseable.
@@ -248,24 +208,28 @@ func ReplicasFromAnnotation(annotations map[string]string, key string) int {
 	return replicas
 }
 
-// PatchOp is a JSON patch operation.
+// PatchOp is one JSON patch (RFC 6902) operation.
 type PatchOp struct {
-	// Op is the operation (add, remove, replace, move, copy, test).
-	Op string `json:"op"`
-
-	// Path is the JSON pointer to the target location.
+	Op   string `json:"op"`
 	Path string `json:"path"`
-
-	// Value is the value for add, replace and test operations. It is always
-	// sent, so zero values such as 0 replicas survive encoding.
-	Value interface{} `json:"value"`
+	// Always sent, so 0, false and "" survive encoding.
+	Value any `json:"value"`
 }
 
-// EscapeJSONPointer escapes a string for use as a single JSON Pointer reference
-// token (RFC 6901): "~" becomes "~0" and "/" becomes "~1". The "~" replacement
-// must happen first.
+// JSONPatch is a JSON patch for Client.Patch. Use it to change an element of
+// a list that server-side apply and merge patches can only replace whole, such
+// as a container in a custom resource whose CRD has no list-type markers. Add
+// test ops to apply it only while the fields they name are unchanged.
+type JSONPatch []PatchOp
+
+var _ ctrlclient.Patch = JSONPatch(nil)
+
+func (JSONPatch) Type() types.PatchType { return types.JSONPatchType }
+
+func (p JSONPatch) Data(ctrlclient.Object) ([]byte, error) { return json.Marshal(p) }
+
+// EscapeJSONPointer escapes s for use as one JSON Pointer token (RFC 6901),
+// such as an annotation key in a PatchOp path.
 func EscapeJSONPointer(s string) string {
-	s = strings.ReplaceAll(s, "~", "~0")
-	s = strings.ReplaceAll(s, "/", "~1")
-	return s
+	return strings.NewReplacer("~", "~0", "/", "~1").Replace(s)
 }
