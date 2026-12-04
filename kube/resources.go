@@ -53,8 +53,9 @@ type PatchOp struct {
 	// Path is the JSON pointer to the target location.
 	Path string `json:"path"`
 
-	// Value is the value for add/replace operations.
-	Value interface{} `json:"value,omitempty"`
+	// Value is the value for add, replace and test operations. It is always
+	// sent, so zero values such as 0 replicas survive encoding.
+	Value interface{} `json:"value"`
 }
 
 // Common Kubernetes API resources.

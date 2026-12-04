@@ -4,6 +4,8 @@
 package kube_test
 
 import (
+	"encoding/json"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 
@@ -11,6 +13,14 @@ import (
 )
 
 var _ = Describe("Conventions", func() {
+	Describe("PatchOp", func() {
+		It("sends zero values", func() {
+			data, err := json.Marshal(kube.PatchOp{Op: "replace", Path: "/spec/replicas", Value: 0})
+			Expect(err).NotTo(HaveOccurred())
+			Expect(data).To(MatchJSON(`{"op":"replace","path":"/spec/replicas","value":0}`))
+		})
+	})
+
 	Describe("EscapeJSONPointer", func() {
 		It("escapes / per RFC 6901", func() {
 			Expect(kube.EscapeJSONPointer("managed-services.codesphere.com/replicas")).
