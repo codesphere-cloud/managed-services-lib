@@ -16,10 +16,6 @@ type Config struct {
 	// APIKey is the optional API key for authentication.
 	APIKey string
 
-	// Kubeconfig is the path to the kubeconfig file.
-	// If empty, in-cluster config is used.
-	Kubeconfig string
-
 	// Environment is the runtime environment (development, production, test).
 	Environment string
 }
@@ -29,7 +25,6 @@ func Load() (*Config, error) {
 	cfg := &Config{
 		Port:        getEnvInt("PORT", 8080),
 		APIKey:      getEnv("API_KEY", ""),
-		Kubeconfig:  getEnv("KUBECONFIG", ""),
 		Environment: getEnv("ENVIRONMENT", "development"),
 	}
 
