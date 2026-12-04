@@ -124,8 +124,11 @@ and `client` do not depend on Kubernetes. A provider that runs on Kubernetes use
 too, which also holds the label keys and conventions such as `kube.NamespaceForTeam`. The provider
 builds and keeps its own controller-runtime `client.Client` with `kube.NewClient`, choosing its
 field owner and, for typed custom resources, its scheme. The field owner is required: `JobRunner`
-writes with server-side apply. The helpers `kube.FindServiceNamespace`, `ListByLabel`,
-`StoredReplicas` and `PatchUnchanged` take the smallest client interface they need. Errors that `HandleError` does not
+writes with server-side apply. The helpers `kube.FindServiceNamespace`, `ListByLabel` and
+`StoredReplicas` take the smallest client interface they need. To change one element of a list in a custom
+resource whose CRD has no list-type markers, where server-side apply and merge patches can only
+replace the whole list, pass a `kube.JSONPatch` to `Patch`; its test ops make the change apply only
+while the fields they name are unchanged. Errors that `HandleError` does not
 know go to the mappers passed to `api.RegisterRoutes`, in order, and answer a generic `500` if
 none maps them. `kube.HTTPError` maps Kubernetes conflicts to `409` and other API errors to `502`;
 map a missing or invalid object yourself where it means something to the caller.
@@ -161,8 +164,7 @@ nothing is pending, and gets the route from `RegisterRoutes`. Each pending `mode
 a user-facing `Description` that says how the service is disrupted. `POST /{id}/maintenance` applies
 all of them at once and answers `202` before the rollout finishes; return `ErrServiceUnavailable`
 (`503`) while the service is not healthy enough for it, and `ErrConflict` (`409`) while it is busy
-or changed meanwhile. `kube.PatchUnchanged` returns `ErrConflict` if the resource changed since it
-was read.
+or changed meanwhile.
 
 ## Wiring
 
