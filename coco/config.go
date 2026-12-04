@@ -10,8 +10,9 @@ import (
 )
 
 type Config struct {
-	VHSMURL      string
-	StorageClass string
+	VHSMURL         string
+	StorageClass    string
+	SecretSyncImage string
 }
 
 func (c Config) Resolve(vhsmAddress *string) (Config, error) {

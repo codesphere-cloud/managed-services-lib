@@ -202,13 +202,16 @@ Dyneemes). It and the optional `vhsmAddress` are only sent on create, so detect 
 service on update from `coco.WorkloadAnnotation` on its pods. Package `coco` has
 the building blocks; the provider converts them to its Kubernetes objects:
 
-- `coco.Config` holds the cluster's default vHSM URL and confidential storage class; the provider
-  fills it from its own config. `Resolve` picks the vHSM and returns `ErrInvalidArgument` when the
-  cluster isn't set up for it.
+- `coco.Config` holds the cluster's default vHSM URL, confidential storage class and secret sync
+  image; the provider fills it from its own config. `Resolve` picks the vHSM and returns
+  `ErrInvalidArgument` when the cluster isn't set up for CoCo.
 - `NitrideAnnotations` and `Tolerations` for every enclaved pod, plus `MeshAnnotations` for pods in
   the mesh. Don't set `runtimeClassName`; a webhook sets it from the annotations.
 - `ParseVaultRef` turns a `${{ vault['...'] }}` secret into its path below the workload's
-  `app-secrets`.
+  `app-secrets`. Describe the Kubernetes Secrets to fill from the vHSM as `coco.Secrets` and
+  pass them to `Config.ApplySecrets`, which creates what is missing and is safe to repeat. When
+  the service is deleted, `coco.DeleteSecrets` with the same `Secrets.Name` stops the sync and
+  deletes the Secrets. Which backend syncs them is the lib's choice.
 
 ## Telemetry
 

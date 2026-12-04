@@ -32,6 +32,10 @@ func ParseVaultRef(value string) (string, error) {
 	return rel, nil
 }
 
+func vhsmAppSecretPath(workloadID, rel string) string {
+	return path.Join("buckypaper/data/workloads", workloadID, appSecretsDir, rel)
+}
+
 func appSecretPath(vaultPath string) (string, bool) {
 	joined := path.Join(appSecretsDir, vaultPath)
 	rel, ok := strings.CutPrefix(joined, appSecretsDir+"/")

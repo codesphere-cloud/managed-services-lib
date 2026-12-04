@@ -19,7 +19,9 @@ var _ = Describe("Config", func() {
 			c, err := full.Resolve(new("https://requested"))
 
 			Expect(err).NotTo(HaveOccurred())
-			Expect(c).To(Equal(coco.Config{VHSMURL: "https://requested", StorageClass: "confidential"}))
+			want := full
+			want.VHSMURL = "https://requested"
+			Expect(c).To(Equal(want))
 		})
 
 		It("falls back to the default vHSM", func() {
