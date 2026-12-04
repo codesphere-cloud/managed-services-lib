@@ -13,9 +13,10 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	corev1ac "k8s.io/client-go/applyconfigurations/core/v1"
+	metav1ac "k8s.io/client-go/applyconfigurations/meta/v1"
 	corev1client "k8s.io/client-go/kubernetes/typed/core/v1"
 	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
-	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 )
 
 // Defaults applied to a JobSpec when the corresponding field is left zero. A
@@ -124,30 +125,26 @@ func NewJobRunner(kube ctrlclient.Client, pods corev1client.PodsGetter) JobRunne
 }
 
 // Run dispatches the Job described by spec into namespace. It is idempotent: if
-// a Job of the same name already exists the call is a no-op. When spec.Secrets
-// is non-empty a credentials Secret is created first (so the pod never starts
-// without it) and then adopted by the Job for garbage collection.
+// a Job of the same name already exists it is left as it is, since a Job's pod
+// template cannot change. When spec.Secrets is non-empty, Run then server-side
+// applies the credentials Secret, owned by the Job so it is deleted with it,
+// and current even on a re-dispatch. The pod waits for the Secret to exist.
+// The client needs a field owner for the apply, as ctrlclient.Options.FieldOwner
+// sets.
 func (r JobRunner) Run(ctx context.Context, namespace string, spec JobSpec) error {
-	hasSecret := len(spec.Secrets) > 0
-	if hasSecret {
-		if err := r.kube.Create(ctx, buildJobSecret(spec, namespace)); ctrlclient.IgnoreAlreadyExists(err) != nil {
-			return fmt.Errorf("creating credentials secret for job %s: %w", spec.Name, err)
-		}
-	}
-
 	job := buildJob(spec, namespace)
-	if err := r.kube.Create(ctx, job); err != nil {
-		if apierrors.IsAlreadyExists(err) {
-			// Job already dispatched; its Secret already exists too. No-op.
-			return nil
-		}
+	err := r.kube.Create(ctx, job)
+	if apierrors.IsAlreadyExists(err) {
+		err = r.kube.Get(ctx, ctrlclient.ObjectKeyFromObject(job), job)
+	}
+	if err != nil {
 		return fmt.Errorf("creating job %s: %w", spec.Name, err)
 	}
-
-	if hasSecret {
-		// Best-effort: adopt the Secret so it is garbage-collected with the Job.
-		// If this fails the Secret is still removed explicitly by Delete.
-		r.adoptSecret(ctx, job)
+	if len(spec.Secrets) == 0 {
+		return nil
+	}
+	if err := r.kube.Apply(ctx, buildJobSecret(spec, job), ctrlclient.ForceOwnership); err != nil {
+		return fmt.Errorf("applying credentials secret for job %s: %w", spec.Name, err)
 	}
 	return nil
 }
@@ -193,8 +190,8 @@ func (r JobRunner) Delete(ctx context.Context, namespace, name string) error {
 	if ctrlclient.IgnoreNotFound(err) != nil {
 		return fmt.Errorf("deleting job %s: %w", name, err)
 	}
-	// The Secret is normally garbage-collected via its owner reference; delete it
-	// explicitly too in case adoption did not happen.
+	// The Secret goes with the Job it is owned by; delete it here too, so it is
+	// gone when Delete returns.
 	if err := r.kube.Delete(ctx, &corev1.Secret{ObjectMeta: meta}); ctrlclient.IgnoreNotFound(err) != nil {
 		return fmt.Errorf("deleting credentials secret for job %s: %w", name, err)
 	}
@@ -210,18 +207,6 @@ func (r JobRunner) Replace(ctx context.Context, namespace string, spec JobSpec) 
 		return err
 	}
 	return r.Run(ctx, namespace, spec)
-}
-
-// adoptSecret patches the Job's owner reference onto its credentials Secret so
-// the Secret is garbage-collected together with the Job.
-// Best-effort: failures are tolerated because Delete removes the Secret explicitly as a fallback.
-func (r JobRunner) adoptSecret(ctx context.Context, job *batchv1.Job) {
-	secret := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Namespace: job.Namespace, Name: job.Name}}
-	patch := ctrlclient.MergeFrom(secret.DeepCopy())
-	if err := controllerutil.SetOwnerReference(job, secret, r.kube.Scheme()); err != nil {
-		return
-	}
-	_ = r.kube.Patch(ctx, secret, patch)
 }
 
 // failureReason returns the Job's failure condition message, enriched with the
@@ -310,12 +295,21 @@ func buildJob(spec JobSpec, namespace string) *batchv1.Job {
 	return job
 }
 
-func buildJobSecret(spec JobSpec, namespace string) *corev1.Secret {
-	return &corev1.Secret{
-		ObjectMeta: metav1.ObjectMeta{Name: spec.Name, Namespace: namespace, Labels: spec.Labels},
-		Type:       corev1.SecretTypeOpaque,
-		StringData: spec.Secrets,
+func buildJobSecret(spec JobSpec, job *batchv1.Job) *corev1ac.SecretApplyConfiguration {
+	data := make(map[string][]byte, len(spec.Secrets))
+	for k, v := range spec.Secrets {
+		data[k] = []byte(v)
 	}
+	return corev1ac.Secret(job.Name, job.Namespace).
+		WithLabels(spec.Labels).
+		WithOwnerReferences(metav1ac.OwnerReference().
+			WithAPIVersion(batchv1.SchemeGroupVersion.String()).
+			WithKind("Job").
+			WithName(job.Name).
+			WithUID(job.UID).
+			WithBlockOwnerDeletion(true)).
+		WithType(corev1.SecretTypeOpaque).
+		WithData(data)
 }
 
 // buildEnv builds the container env: plain vars from Env, then secret vars from

@@ -123,8 +123,9 @@ neither gin nor Kubernetes. Package `api` serves it over HTTP. Packages `api`, `
 and `client` do not depend on Kubernetes. A provider that runs on Kubernetes uses package `kube`
 too, which also holds the label keys and conventions such as `kube.NamespaceForTeam`. The provider
 builds and keeps its own controller-runtime `client.Client` with `kube.NewClient`, choosing its
-field owner and, for typed custom resources, its scheme. The helpers `kube.FindServiceNamespace`, `ListByLabel`, `StoredReplicas` and
-`PatchUnchanged` take the smallest client interface they need. Errors that `HandleError` does not
+field owner and, for typed custom resources, its scheme. The field owner is required: `JobRunner`
+writes with server-side apply. The helpers `kube.FindServiceNamespace`, `ListByLabel`,
+`StoredReplicas` and `PatchUnchanged` take the smallest client interface they need. Errors that `HandleError` does not
 know go to the mappers passed to `api.RegisterRoutes`, in order, and answer a generic `500` if
 none maps them. `kube.HTTPError` maps Kubernetes conflicts to `409` and other API errors to `502`;
 map a missing or invalid object yourself where it means something to the caller.
@@ -191,7 +192,7 @@ method signature fails to compile instead of dropping the routes.
 
 Some operations (backups, restores, migrations) are easier to run as one-shot Kubernetes Jobs, detached from the provider pod.
 
-- `kube.JobRunner` (`kube.NewJobRunner(k8s, clientset.CoreV1())`) — `Run` / `State` / `Delete` / `Replace` a one-shot Job, with an optional owned credentials Secret injected via `secretKeyRef`.
+- `kube.JobRunner` (`kube.NewJobRunner(k8s, clientset.CoreV1())`) — `Run` / `State` / `Delete` / `Replace` a one-shot Job, with an optional credentials Secret, owned by the Job, server-side applied on every `Run` and injected via `secretKeyRef`.
 - `kube.ServiceJob` — its `Spec` names a `JobSpec` `<operation>-<key>` and adds the service's identity labels; `BackupStatusFromJob` maps a Job's state to the backup status.
 
 ```go

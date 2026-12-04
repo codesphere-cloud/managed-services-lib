@@ -43,7 +43,7 @@ var _ = Describe("Dispatching operations with ServiceJob + JobRunner", func() {
 
 	BeforeEach(func() {
 		ctx = context.Background()
-		k8s = fake.NewClientBuilder().Build()
+		k8s = ctrlclient.WithFieldOwner(fake.NewClientBuilder().Build(), "ms-test")
 		runner = kube.NewJobRunner(k8s, k8sfake.NewClientset().CoreV1())
 	})
 

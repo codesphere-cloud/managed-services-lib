@@ -233,6 +233,11 @@ var _ = Describe("Conventions", func() {
 })
 
 var _ = Describe("NewClient", func() {
+	It("needs a field owner", func() {
+		_, err := kube.NewClient(ctrlclient.Options{})
+		Expect(err).To(MatchError(ContainSubstring("FieldOwner")))
+	})
+
 	It("builds both clients from KUBECONFIG", func() {
 		path := filepath.Join(GinkgoT().TempDir(), "config")
 		Expect(os.WriteFile(path, []byte(`apiVersion: v1

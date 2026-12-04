@@ -5,6 +5,7 @@ package kube_test
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -17,6 +18,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 	corev1client "k8s.io/client-go/kubernetes/typed/core/v1"
 	"k8s.io/client-go/rest"
 	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
@@ -32,7 +34,7 @@ const jobUID = "job-uid-123"
 // jobWithStatus builds the s3-backup-x Job carrying the given status.
 func jobWithStatus(status batchv1.JobStatus) *batchv1.Job {
 	return &batchv1.Job{
-		ObjectMeta: metav1.ObjectMeta{Name: "s3-backup-x", Namespace: "jobs-ns"},
+		ObjectMeta: metav1.ObjectMeta{Name: "s3-backup-x", Namespace: "jobs-ns", UID: jobUID},
 		Status:     status,
 	}
 }
@@ -92,7 +94,7 @@ var _ = Describe("JobRunner", func() {
 
 	// build sets up the clients with objs in the cluster and logs served.
 	build := func(objs ...ctrlclient.Object) {
-		k8s = fake.NewClientBuilder().WithObjects(objs...).WithInterceptorFuncs(interceptor.Funcs{
+		k8s = ctrlclient.WithFieldOwner(fake.NewClientBuilder().WithObjects(objs...).WithInterceptorFuncs(interceptor.Funcs{
 			Create: func(ctx context.Context, c ctrlclient.WithWatch, obj ctrlclient.Object, opts ...ctrlclient.CreateOption) error {
 				calls = append(calls, "create "+kind(c, obj))
 				if _, ok := obj.(*batchv1.Job); ok {
@@ -108,7 +110,11 @@ var _ = Describe("JobRunner", func() {
 				}
 				return c.Delete(ctx, obj, opts...)
 			},
-		}).Build()
+			Apply: func(ctx context.Context, c ctrlclient.WithWatch, obj runtime.ApplyConfiguration, opts ...ctrlclient.ApplyOption) error {
+				calls = append(calls, "apply "+applyKind(obj))
+				return c.Apply(ctx, obj, opts...)
+			},
+		}).Build(), "ms-test")
 		runner = kube.NewJobRunner(k8s, podLogs(logs))
 	}
 
@@ -139,9 +145,9 @@ var _ = Describe("JobRunner", func() {
 	}
 
 	Describe("Run", func() {
-		It("creates the secret, then the job with the right container, env and limits", func() {
+		It("creates the job with the right container, env and limits, then applies its secret", func() {
 			Expect(runner.Run(ctx, "jobs-ns", spec)).To(Succeed())
-			Expect(calls).To(Equal([]string{"create secret", "create job"}))
+			Expect(calls).To(Equal([]string{"create job", "apply secret"}))
 
 			job := getJob()
 			Expect(*job.Spec.BackoffLimit).To(Equal(int32(3)))
@@ -164,7 +170,7 @@ var _ = Describe("JobRunner", func() {
 			Expect(env["STORE_SECRET_KEY"].ValueFrom.SecretKeyRef.Name).To(Equal("s3-backup-x"))
 			Expect(env["STORE_SECRET_KEY"].ValueFrom.SecretKeyRef.Key).To(Equal("STORE_SECRET_KEY"))
 
-			Expect(getSecret().StringData).To(HaveKeyWithValue("STORE_SECRET_KEY", "sk"))
+			Expect(getSecret().Data).To(HaveKeyWithValue("STORE_SECRET_KEY", []byte("sk")))
 		})
 
 		It("sets image pull secrets on the pod when provided", func() {
@@ -176,7 +182,7 @@ var _ = Describe("JobRunner", func() {
 				To(Equal([]corev1.LocalObjectReference{{Name: "regcred"}, {Name: "other"}}))
 		})
 
-		It("adopts the secret under the created job for garbage collection", func() {
+		It("owns the secret by the job, so it is deleted with it", func() {
 			Expect(runner.Run(ctx, "jobs-ns", spec)).To(Succeed())
 
 			owners := getSecret().OwnerReferences
@@ -187,12 +193,20 @@ var _ = Describe("JobRunner", func() {
 			Expect(string(owners[0].UID)).To(Equal(jobUID))
 		})
 
-		It("is a no-op when the job already exists", func() {
-			build(jobWithStatus(batchv1.JobStatus{}))
+		It("leaves an existing job alone and brings its secret up to date", func() {
+			existing := jobWithStatus(batchv1.JobStatus{Active: 1})
+			existing.Spec.Template.Spec.Containers = []corev1.Container{{Name: "job", Image: "old-image:1"}}
+			build(existing, &corev1.Secret{
+				ObjectMeta: metav1.ObjectMeta{Name: "s3-backup-x", Namespace: "jobs-ns"},
+				Data:       map[string][]byte{"STORE_SECRET_KEY": []byte("stale")},
+			})
 
 			Expect(runner.Run(ctx, "jobs-ns", spec)).To(Succeed())
-			// Adoption is skipped when the job was not freshly created.
-			Expect(getSecret().OwnerReferences).To(BeEmpty())
+
+			Expect(getJob().Spec.Template.Spec.Containers[0].Image).To(Equal("old-image:1"))
+			secret := getSecret()
+			Expect(secret.Data).To(HaveKeyWithValue("STORE_SECRET_KEY", []byte("sk")))
+			Expect(secret.OwnerReferences).To(ConsistOf(HaveField("UID", BeEquivalentTo(jobUID))))
 		})
 
 		It("creates no secret when the spec has none", func() {
@@ -297,11 +311,19 @@ var _ = Describe("JobRunner", func() {
 			build(failedJob())
 
 			Expect(runner.Replace(ctx, "jobs-ns", spec)).To(Succeed())
-			Expect(calls).To(Equal([]string{"delete job", "delete secret", "create secret", "create job"}))
+			Expect(calls).To(Equal([]string{"delete job", "delete secret", "create job", "apply secret"}))
 			Expect(getJob().Status.Conditions).To(BeEmpty())
 		})
 	})
 })
+
+func applyKind(obj runtime.ApplyConfiguration) string {
+	data, err := json.Marshal(obj)
+	Expect(err).NotTo(HaveOccurred())
+	var meta metav1.TypeMeta
+	Expect(json.Unmarshal(data, &meta)).To(Succeed())
+	return strings.ToLower(meta.Kind)
+}
 
 func kind(c ctrlclient.Client, obj ctrlclient.Object) string {
 	gvk, err := apiutil.GVKForObject(obj, c.Scheme())
