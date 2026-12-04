@@ -185,6 +185,10 @@ server, _ := api.NewServer(cfg, routes)
 server.Run()
 ```
 
+[`internal/example`](internal/example) is a whole provider wired this way, using only the
+exported API, with a test that drives it over HTTP against fake clients. A breaking change fails
+to compile there first; change it with the lib, and its diff is the providers' migration.
+
 `RegisterRoutes` mounts the CRUD endpoints under `/api/v1/{name}`, the `/backups` endpoints if the
 provider implements `Backups`, and `/{id}/maintenance` if it implements `Maintenance`. Assert the
 capabilities you mean to offer, e.g. `var _ provider.Backups = (*Provider)(nil)`, so a changed
