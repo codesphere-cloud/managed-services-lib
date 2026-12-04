@@ -10,7 +10,6 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"github.com/codesphere-cloud/managed-services-lib/client"
 	"github.com/codesphere-cloud/managed-services-lib/model"
 	"github.com/codesphere-cloud/managed-services-lib/provider"
 )
@@ -307,18 +306,6 @@ func HandleError(c *gin.Context, err error, mappers ...ErrorMapper) {
 	case errors.Is(err, provider.ErrNotImplemented):
 		slog.Warn("client error", "error", err)
 		c.JSON(http.StatusNotImplemented, gin.H{"error": err.Error()})
-	case errors.Is(err, client.ErrResourceNotFound):
-		slog.Warn("client error", "error", err)
-		c.JSON(http.StatusNotFound, gin.H{"error": "resource not found"})
-	case errors.Is(err, client.ErrResourceConflict):
-		slog.Warn("client error", "error", err)
-		c.JSON(http.StatusConflict, gin.H{"error": "resource already exists"})
-	case errors.Is(err, client.ErrResourceInvalid):
-		slog.Warn("client error", "error", err)
-		c.JSON(http.StatusUnprocessableEntity, gin.H{"error": "resource invalid"})
-	case errors.Is(err, client.ErrKubernetesRequestFailed):
-		slog.Error("upstream error", "error", err)
-		c.JSON(http.StatusBadGateway, gin.H{"error": "upstream service error"})
 	default:
 		_ = c.Error(err)
 		status, message := mapError(err, mappers)

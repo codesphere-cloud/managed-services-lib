@@ -122,10 +122,12 @@ Package `provider` holds the contract: the interfaces, request types and errors.
 neither gin nor Kubernetes. Package `api` serves it over HTTP. Packages `api`, `provider`, `model`
 and `client` do not depend on Kubernetes. A provider that runs on Kubernetes uses package `kube`
 too, which also holds the label keys and conventions such as `kube.NamespaceForTeam`. The provider
-keeps its own `kube.KubernetesClient`, logger and, if it runs Jobs, a `kube.JobRunner`. The helpers `kube.FindServiceNamespace`, `ListByLabel`,
-`StoredReplicas` and `PatchUnchanged` take the client as their first argument after the context.
-Errors that `HandleError` does not know go to the mappers passed to `api.RegisterRoutes`, in
-order, and answer a generic `500` if none maps them.
+builds and keeps its own controller-runtime `client.Client` with `kube.NewClient`, choosing its
+field owner and, for typed custom resources, its scheme. The helpers `kube.FindServiceNamespace`, `ListByLabel`, `StoredReplicas` and
+`PatchUnchanged` take the smallest client interface they need. Errors that `HandleError` does not
+know go to the mappers passed to `api.RegisterRoutes`, in order, and answer a generic `500` if
+none maps them. `kube.HTTPError` maps Kubernetes conflicts to `409` and other API errors to `502`;
+map a missing or invalid object yourself where it means something to the caller.
 
 Backups are an **opt-in capability**:
 
@@ -165,13 +167,14 @@ was read.
 
 ```go
 cfg, _ := config.Load()
-k8s, _ := kube.NewKubernetesClient(cfg.Kubeconfig)
+k8s, _ := kube.NewClient(ctrlclient.Options{FieldOwner: "ms-mysvc"})
+clientset, _ := kube.NewClientset() // only for JobRunner's pod logs
 logger := slog.Default()
 
 routes := map[string]func(*gin.RouterGroup){
 	"mysvc": func(g *gin.RouterGroup) {
-		p := mysvc.NewProvider(k8s, logger)
-		api.RegisterRoutes(g, p)
+		p := mysvc.NewProvider(k8s, clientset, logger)
+		api.RegisterRoutes(g, p, kube.HTTPError)
 	},
 }
 
@@ -188,7 +191,7 @@ method signature fails to compile instead of dropping the routes.
 
 Some operations (backups, restores, migrations) are easier to run as one-shot Kubernetes Jobs, detached from the provider pod.
 
-- `kube.JobRunner` (`kube.NewJobRunner(k8s)`) — `Run` / `State` / `Delete` / `Replace` a one-shot Job, with an optional owned credentials Secret injected via `secretKeyRef`.
+- `kube.JobRunner` (`kube.NewJobRunner(k8s, clientset.CoreV1())`) — `Run` / `State` / `Delete` / `Replace` a one-shot Job, with an optional owned credentials Secret injected via `secretKeyRef`.
 - `kube.ServiceJob` — its `Spec` names a `JobSpec` `<operation>-<key>` and adds the service's identity labels; `BackupStatusFromJob` maps a Job's state to the backup status.
 
 ```go
@@ -199,7 +202,7 @@ spec := kube.ServiceJob{
 	Env: env, Secrets: secrets, // whatever your image reads
 	ImagePullSecrets: []string{"regcred"}, // for a private registry
 })
-err := p.jobs.Run(ctx, ns, spec) // p.jobs is the provider's kube.JobRunner
+err := p.jobs.Run(ctx, ns, spec)
 ```
 
 See the package docs and `kube/servicejob_usage_test.go` for details.
@@ -248,7 +251,6 @@ slog.SetDefault(slog.New(telemetry.LogHandler(slog.NewJSONHandler(os.Stdout, nil
 |----------|---------|--|
 | `PORT` | `8080` | HTTP port |
 | `API_KEY` | — | auth key (off if unset) |
-| `KUBECONFIG` | — | kubeconfig path (in-cluster if unset) |
 | `ENVIRONMENT` | `development` | `development` / `production` |
 
 This is framework config only. Provider-specific config (storage class, credentials, image versions) belongs in your provider's constructor.
