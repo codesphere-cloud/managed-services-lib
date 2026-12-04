@@ -31,8 +31,12 @@ import (
 )
 
 // NewClient builds a controller-runtime client for the cluster that
-// controller-runtime's config.GetConfig finds.
+// controller-runtime's config.GetConfig finds. opts.FieldOwner is required:
+// JobRunner writes with server-side apply.
 func NewClient(opts ctrlclient.Options) (ctrlclient.Client, error) {
+	if opts.FieldOwner == "" {
+		return nil, errors.New("kube.NewClient: opts.FieldOwner is required")
+	}
 	config, err := restConfig()
 	if err != nil {
 		return nil, err
