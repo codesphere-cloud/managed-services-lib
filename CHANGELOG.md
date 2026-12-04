@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.18.0](https://github.com/codesphere-cloud/managed-services-lib/compare/v0.17.0...v0.18.0) (2026-12-04)
+
+
+### Features
+
+* sync vHSM secrets into Kubernetes Secrets ([#69](https://github.com/codesphere-cloud/managed-services-lib/issues/69)) ([2d37e62](https://github.com/codesphere-cloud/managed-services-lib/commit/2d37e62171ff7290ab03c4b2dd6151bbe909e4e8))
+
 ## [0.17.0](https://github.com/codesphere-cloud/managed-services-lib/compare/v0.16.0...v0.17.0) (2026-12-03)
 
 
