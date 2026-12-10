@@ -138,6 +138,9 @@ point-in-time recovery, a source `MsID` and `Time`. Both are validated against t
 tags before your provider is called. A provider that supports backups implements `Backups` and
 calls `RegisterBackupRoutes`.
 
+`Secrets.EncryptionKey` is optional. When it is set, the provider must encrypt the backup with it
+client-side, or reject the request if it can't; it must never fall back to an unencrypted backup.
+
 Maintenance is opt-in the same way:
 
 ```go

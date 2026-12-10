@@ -46,6 +46,20 @@ var _ = Describe("BackupStoreConfig", func() {
 		Expect(binding.Validator.ValidateStruct(model.BackupStoreSecrets{})).NotTo(Succeed())
 	})
 
+	DescribeTable("validates the optional encryption key",
+		func(key string, valid bool) {
+			err := binding.Validator.ValidateStruct(model.BackupStoreSecrets{SecretKey: "s", EncryptionKey: key})
+			if valid {
+				Expect(err).To(Succeed())
+			} else {
+				Expect(err).NotTo(Succeed())
+			}
+		},
+		Entry("absent", "", true),
+		Entry("16 characters", strings.Repeat("k", 16), true),
+		Entry("too short", strings.Repeat("k", 15), false),
+	)
+
 	DescribeTable("Path",
 		func(prefix, want string) {
 			store := valid()
