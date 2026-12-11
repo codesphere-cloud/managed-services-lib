@@ -141,7 +141,7 @@ type BackupStoreSecrets struct {
 	// client-side with it before it reaches the store; restoring needs the
 	// same key. A provider that cannot encrypt must reject a request that
 	// sets it rather than back up unencrypted.
-	EncryptionKey string `json:"encryptionKey,omitempty" binding:"omitempty,min=16"`
+	EncryptionKey string `json:"encryptionKey,omitempty"`
 }
 
 // Path returns the store location as bucket[/prefix].
