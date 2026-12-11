@@ -136,11 +136,7 @@ type BackupStoreConfig struct {
 // BackupStoreSecrets holds the backup store's secret key and, optionally, the
 // key to encrypt backups with.
 type BackupStoreSecrets struct {
-	SecretKey string `json:"secretKey" binding:"required"`
-	// EncryptionKey, when set, asks the provider to encrypt the backup
-	// client-side with it before it reaches the store; restoring needs the
-	// same key. A provider that cannot encrypt must reject a request that
-	// sets it rather than back up unencrypted.
+	SecretKey     string `json:"secretKey" binding:"required"`
 	EncryptionKey string `json:"encryptionKey,omitempty"`
 }
 
