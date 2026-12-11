@@ -133,9 +133,11 @@ type BackupStoreConfig struct {
 	AccessKeyID string `json:"accessKeyId" binding:"required"`
 }
 
-// BackupStoreSecrets holds the backup store's secret key.
+// BackupStoreSecrets holds the backup store's secret key and, optionally, the
+// key to encrypt backups with.
 type BackupStoreSecrets struct {
-	SecretKey string `json:"secretKey" binding:"required"`
+	SecretKey     string `json:"secretKey" binding:"required"`
+	EncryptionKey string `json:"encryptionKey,omitempty"`
 }
 
 // Path returns the store location as bucket[/prefix].
