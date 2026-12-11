@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.19.0](https://github.com/codesphere-cloud/managed-services-lib/compare/v0.18.0...v0.19.0) (2026-12-11)
+
+
+### Features
+
+* add optional backup encryption key to the store secrets ([#85](https://github.com/codesphere-cloud/managed-services-lib/issues/85)) ([170c1c2](https://github.com/codesphere-cloud/managed-services-lib/commit/170c1c26c84587bdc749406c0d6dbab5c19a7003))
+
 ## [0.18.0](https://github.com/codesphere-cloud/managed-services-lib/compare/v0.17.0...v0.18.0) (2026-12-04)
 
 
