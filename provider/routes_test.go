@@ -649,6 +649,26 @@ var _ = Describe("Routes", func() {
 			Expect(p.backedUp).To(BeEmpty())
 		})
 
+		It("decodes the confidential workload and its vHSM", func() {
+			w := do(http.MethodPut, "/api/v1/fake/backups/backup-1", `{"msId": "svc-1", "teamId": 7, `+backupStoreJSON+`,
+				"confidentialWorkloadId": "00000000-0000-4000-8000-000000000001", "vhsmAddress": "https://vhsm.example.com"}`)
+
+			Expect(w.Code).To(Equal(http.StatusAccepted))
+			Expect(p.backedUp[0].ConfidentialWorkloadID).To(HaveValue(Equal("00000000-0000-4000-8000-000000000001")))
+			Expect(p.backedUp[0].VHSMAddress).To(HaveValue(Equal("https://vhsm.example.com")))
+		})
+
+		DescribeTable("rejects an invalid confidential workload",
+			func(fields string) {
+				w := do(http.MethodPut, "/api/v1/fake/backups/backup-1", `{"msId": "svc-1", "teamId": 7, `+backupStoreJSON+`, `+fields+`}`)
+
+				Expect(w.Code).To(Equal(http.StatusBadRequest))
+				Expect(p.backedUp).To(BeEmpty())
+			},
+			Entry("workload not a UUID", `"confidentialWorkloadId": "nope"`),
+			Entry("vHSM without workload", `"vhsmAddress": "https://vhsm.example.com"`),
+		)
+
 		It("rejects an invalid backup store", func() {
 			w := do(http.MethodPut, "/api/v1/fake/backups/backup-1",
 				`{"msId": "svc-1", "teamId": 7, "config": {"type": "s3", "bucket": "b"}, "secrets": {"secretKey": "s"}}`)

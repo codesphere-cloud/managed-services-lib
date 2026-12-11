@@ -59,6 +59,9 @@ type backupBody struct {
 	Config        model.BackupStoreConfig  `json:"config"`
 	Secrets       model.BackupStoreSecrets `json:"secrets"`
 	RetentionDays *int                     `json:"retentionDays,omitempty"`
+
+	ConfidentialWorkloadID *string `json:"confidentialWorkloadId" binding:"omitnil,uuid"`
+	VHSMAddress            *string `json:"vhsmAddress" binding:"omitnil,url,excluded_without=ConfidentialWorkloadID"`
 }
 
 // RegisterRoutes registers CRUD routes for a managed service provider on the given router group.
@@ -262,6 +265,9 @@ func parseBackup(c *gin.Context) (BackupRequest, error) {
 		Config:            body.Config,
 		Secrets:           body.Secrets,
 		RetentionDays:     body.RetentionDays,
+
+		ConfidentialWorkloadID: body.ConfidentialWorkloadID,
+		VHSMAddress:            body.VHSMAddress,
 	}, nil
 }
 

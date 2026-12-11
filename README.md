@@ -201,8 +201,9 @@ See the package docs and `provider/servicejob_usage_test.go` for details.
 ## Confidential compute
 
 A create request with `confidentialWorkloadId` asks for a confidential service (CoCo, enclaive
-Dyneemes). It and the optional `vhsmAddress` are only sent on create, so detect a confidential
-service on update from `coco.WorkloadAnnotation` on its pods. Package `coco` has
+Dyneemes). It and the optional `vhsmAddress` are sent on create and with every backup call, but
+not on update, so detect a confidential service on update from `coco.WorkloadAnnotation` on its
+pods. Package `coco` has
 the building blocks; the provider converts them to its Kubernetes objects:
 
 - `coco.Config` holds the cluster's default vHSM URL, confidential storage class and secret sync
