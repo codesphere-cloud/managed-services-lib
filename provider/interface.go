@@ -21,7 +21,6 @@ type CreateRequest[PlanParams, Config, Secrets any] struct {
 	Secrets         Secrets
 	RecoverFrom     *model.RecoverFrom
 
-	// Only sent on create.
 	ConfidentialWorkloadID *string
 	VHSMAddress            *string
 }
@@ -45,6 +44,9 @@ type BackupRequest struct {
 	Config        model.BackupStoreConfig
 	Secrets       model.BackupStoreSecrets
 	RetentionDays *int
+
+	ConfidentialWorkloadID *string
+	VHSMAddress            *string
 }
 
 // Provider defines the interface for managed service providers.
