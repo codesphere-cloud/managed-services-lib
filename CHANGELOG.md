@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.20.0](https://github.com/codesphere-cloud/managed-services-lib/compare/v0.19.0...v0.20.0) (2026-12-12)
+
+
+### Features
+
+* send the confidential workload with backup requests ([#87](https://github.com/codesphere-cloud/managed-services-lib/issues/87)) ([c8f0955](https://github.com/codesphere-cloud/managed-services-lib/commit/c8f0955507d714f9cad507a88fb8f0f68be299b5))
+
+
+### Bug Fixes
+
+* **deps:** update kubernetes monorepo to v0.37.4 ([#83](https://github.com/codesphere-cloud/managed-services-lib/issues/83)) ([83a4384](https://github.com/codesphere-cloud/managed-services-lib/commit/83a4384edadc6bba7b4415b131c2f3f9cd7a4656))
+
 ## [0.19.0](https://github.com/codesphere-cloud/managed-services-lib/compare/v0.18.0...v0.19.0) (2026-12-11)
 
 
