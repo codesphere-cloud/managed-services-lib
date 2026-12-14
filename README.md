@@ -206,24 +206,20 @@ not on update, so detect a confidential service on update from `coco.WorkloadAnn
 pods. Package `coco` has
 the building blocks; the provider converts them to its Kubernetes objects:
 
-- `coco.Config` holds the cluster's default vHSM URL, confidential storage class and secret
-  backend; the provider fills it from its own config and calls `Validate` at startup. `Resolve`
-  picks the vHSM and returns `ErrInvalidArgument` when the cluster isn't set up for CoCo on it,
-  including the secret backend's needs (syncer image, or a ClusterSecretStore with ESO).
+- `coco.Config` holds the cluster's default vHSM URL, confidential storage class and the
+  pre-provisioned ClusterSecretStore of each vHSM URL; the provider fills it from its own config
+  and calls `Validate` at startup. `Resolve` picks the vHSM and returns `ErrInvalidArgument` when
+  the cluster isn't set up for CoCo on it.
 - `NitrideAnnotations` and `Tolerations` for every enclaved pod, plus `MeshAnnotations` for pods in
   the mesh. Don't set `runtimeClassName`; a webhook sets it from the annotations.
 - `ParseVaultRef` turns a `${{ vault['...'] }}` secret into its path below the workload's
-  `app-secrets`. Describe the Kubernetes Secrets to fill from the vHSM as `coco.Secrets` and
-  pass them to `Config.ApplySecrets`, which creates what is missing and is safe to repeat. When
-  the service is deleted, `coco.DeleteSecrets` with the same `Secrets.Name` stops the sync and
-  deletes the Secrets. Which backend syncs them is the lib's choice.
-- With `Config.UseESO` (needs Dyneemes 1.5 with EAT), `ApplySecrets` creates one
-  `ExternalSecret` per Secret, with the Secret's name, in place of the Dyneemes secret syncer. It
-  reads through the pre-provisioned ClusterSecretStore that `Config.ClusterSecretStores` maps the
-  vHSM URL to. Every Secret needs at least one value from the vHSM. The provider needs `create`
-  and `delete` on `externalsecrets.external-secrets.io`. Existing services keep their backend;
-  `DeleteSecrets` removes either. `SecretSyncImage`, `Secrets.Name` and `ImagePullSecrets` only
-  matter to the syncer.
+  `app-secrets`. Describe the Kubernetes Secrets to fill from the vHSM as `coco.Secrets` and pass
+  them to `Config.ApplySecrets`. It creates one `ExternalSecret` per Secret, with the Secret's
+  name, for the confidential External Secrets Operator (Dyneemes 1.5 with EAT), only what is
+  missing, so it is safe to repeat. Every Secret needs at least one value from the vHSM. When the
+  service is deleted, `coco.DeleteSecrets` deletes the ExternalSecrets, the Secrets and the secret
+  syncer of a service created before ESO. The provider needs `create` and `delete` on
+  `externalsecrets.external-secrets.io`.
 
 ## Telemetry
 
