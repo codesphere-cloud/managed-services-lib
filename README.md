@@ -209,8 +209,8 @@ the building blocks; the provider converts them to its Kubernetes objects:
 - `coco.Config` holds the cluster's confidential storage class and the pre-provisioned
   ClusterSecretStore of each vHSM URL it serves; the provider fills it from its own config and
   calls `Validate` at startup. `Resolve` takes the request's `vhsmAddress`, which a confidential
-  create must have, and returns the service's `coco.Target`, or `ErrInvalidArgument` when the
-  cluster can't host it.
+  create must have, and returns the service's `coco.Target`, or `ErrInvalidArgument` when no
+  store serves it. A provider with volumes rejects an empty `Target.StorageClass` itself.
 - `NitrideAnnotations` and `Tolerations` for every enclaved pod, plus `MeshAnnotations` for pods in
   the mesh. Don't set `runtimeClassName`; a webhook sets it from the annotations.
 - `ParseVaultRef` turns a `${{ vault['...'] }}` secret into its path below the workload's

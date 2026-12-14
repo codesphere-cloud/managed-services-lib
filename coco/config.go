@@ -26,11 +26,8 @@ type Target struct {
 }
 
 func (c Config) Resolve(vhsmAddress *string) (Target, error) {
-	switch {
-	case vhsmAddress == nil || *vhsmAddress == "":
+	if vhsmAddress == nil || *vhsmAddress == "" {
 		return Target{}, fmt.Errorf("%w: a confidential service needs a vhsmAddress", provider.ErrInvalidArgument)
-	case c.StorageClass == "":
-		return Target{}, fmt.Errorf("%w: Confidential storage class not defined. Please contact the cluster administrator", provider.ErrInvalidArgument)
 	}
 	want := normalizeVHSMURL(*vhsmAddress)
 	for vhsmURL, store := range c.ClusterSecretStores {

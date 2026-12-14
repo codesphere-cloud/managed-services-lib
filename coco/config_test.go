@@ -46,7 +46,6 @@ var _ = Describe("Config", func() {
 			},
 			Entry("no vHSM", config, nil, "needs a vhsmAddress"),
 			Entry("empty vHSM", config, new(""), "needs a vhsmAddress"),
-			Entry("no storage class", coco.Config{ClusterSecretStores: config.ClusterSecretStores}, new("https://vhsm.example.com"), "storage class not defined"),
 			Entry("vHSM without a store", config, new("https://unknown.example.com"), "No secret store is configured"),
 			Entry("path case differs", config, new("https://other.example.com/A"), "No secret store is configured"),
 		)
