@@ -14,30 +14,37 @@ import (
 	"github.com/codesphere-cloud/managed-services-lib/provider"
 )
 
+// Config is the cluster's CoCo setup; the provider fills it from its own config.
 type Config struct {
-	VHSMURL      string
 	StorageClass string
-	// ClusterSecretStores maps vHSM URLs to the pre-provisioned
-	// ClusterSecretStores that ESO reads them through.
+	// ClusterSecretStores maps the vHSM URLs the cluster serves to the
+	// pre-provisioned ClusterSecretStores that ESO reads them through.
 	ClusterSecretStores map[string]string
 }
 
-// Resolve picks the vHSM and checks that the cluster can host a confidential
-// service on it.
-func (c Config) Resolve(vhsmAddress *string) (Config, error) {
-	if vhsmAddress != nil {
-		c.VHSMURL = *vhsmAddress
-	}
+// Target is where one confidential service runs.
+type Target struct {
+	VHSMURL            string
+	StorageClass       string
+	ClusterSecretStore string
+}
+
+// Resolve checks that the cluster can host a confidential service on the
+// requested vHSM.
+func (c Config) Resolve(vhsmAddress *string) (Target, error) {
 	switch {
-	case c.VHSMURL == "":
-		return Config{}, fmt.Errorf("%w: VHSM Address not defined. Please specify a vhsmAddress or contact the cluster administrator to define a default address", provider.ErrInvalidArgument)
+	case vhsmAddress == nil || *vhsmAddress == "":
+		return Target{}, fmt.Errorf("%w: a confidential service needs a vhsmAddress", provider.ErrInvalidArgument)
 	case c.StorageClass == "":
-		return Config{}, fmt.Errorf("%w: Confidential storage class not defined. Please contact the cluster administrator", provider.ErrInvalidArgument)
+		return Target{}, fmt.Errorf("%w: Confidential storage class not defined. Please contact the cluster administrator", provider.ErrInvalidArgument)
 	}
-	if _, ok := c.clusterSecretStore(); !ok {
-		return Config{}, fmt.Errorf("%w: No secret store is configured for this vHSM address. Please contact the cluster administrator", provider.ErrInvalidArgument)
+	want := normalizeVHSMURL(*vhsmAddress)
+	for vhsmURL, store := range c.ClusterSecretStores {
+		if normalizeVHSMURL(vhsmURL) == want {
+			return Target{VHSMURL: *vhsmAddress, StorageClass: c.StorageClass, ClusterSecretStore: store}, nil
+		}
 	}
-	return c, nil
+	return Target{}, fmt.Errorf("%w: No secret store is configured for this vHSM address. Please contact the cluster administrator", provider.ErrInvalidArgument)
 }
 
 // Validate checks the cluster's config at startup.
@@ -56,22 +63,7 @@ func (c Config) Validate() error {
 		}
 		seen[key] = vhsmURL
 	}
-	if c.VHSMURL != "" {
-		if _, ok := c.clusterSecretStore(); !ok {
-			errs = append(errs, fmt.Errorf("default vHSM %s has no ClusterSecretStore", c.VHSMURL))
-		}
-	}
 	return errors.Join(errs...)
-}
-
-func (c Config) clusterSecretStore() (string, bool) {
-	want := normalizeVHSMURL(c.VHSMURL)
-	for vhsmURL, store := range c.ClusterSecretStores {
-		if normalizeVHSMURL(vhsmURL) == want {
-			return store, true
-		}
-	}
-	return "", false
 }
 
 // Scheme and host are case-insensitive and trailing slashes of the path don't

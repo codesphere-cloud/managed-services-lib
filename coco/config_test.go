@@ -15,51 +15,44 @@ import (
 
 var _ = Describe("Config", func() {
 	Describe("Resolve", func() {
-		full := coco.Config{
-			VHSMURL:             "https://default",
-			StorageClass:        "confidential",
-			ClusterSecretStores: map[string]string{"https://default": "vhsm-default", "https://requested": "vhsm-requested"},
+		config := coco.Config{
+			StorageClass: "confidential",
+			ClusterSecretStores: map[string]string{
+				"https://vhsm.example.com/":   "vhsm-default",
+				"https://other.example.com/a": "vhsm-other",
+			},
 		}
 
-		It("prefers the requested vHSM", func() {
-			c, err := full.Resolve(new("https://requested"))
+		DescribeTable("picks the store of the requested vHSM, ignoring host case and trailing slashes",
+			func(vhsmURL, store string) {
+				t, err := config.Resolve(new(vhsmURL))
 
-			Expect(err).NotTo(HaveOccurred())
-			want := full
-			want.VHSMURL = "https://requested"
-			Expect(c).To(Equal(want))
-		})
+				Expect(err).NotTo(HaveOccurred())
+				Expect(t).To(Equal(coco.Target{VHSMURL: vhsmURL, StorageClass: "confidential", ClusterSecretStore: store}))
+			},
+			Entry("same", "https://vhsm.example.com/", "vhsm-default"),
+			Entry("no slash", "https://vhsm.example.com", "vhsm-default"),
+			Entry("host case", "HTTPS://VHSM.Example.com//", "vhsm-default"),
+			Entry("path", " https://other.example.com/a/ ", "vhsm-other"),
+		)
 
-		It("falls back to the default vHSM", func() {
-			Expect(full.Resolve(nil)).To(Equal(full))
-		})
-
-		DescribeTable("rejects the request when the cluster isn't set up",
-			func(unset func(*coco.Config), msg string) {
-				config := full
-				unset(&config)
-
-				_, err := config.Resolve(nil)
+		DescribeTable("rejects the request when the cluster can't host it",
+			func(c coco.Config, vhsmAddress *string, msg string) {
+				_, err := c.Resolve(vhsmAddress)
 
 				Expect(err).To(MatchError(provider.ErrInvalidArgument))
 				Expect(err).To(MatchError(ContainSubstring(msg)))
 			},
-			Entry("vHSM", func(c *coco.Config) { c.VHSMURL = "" }, "Please specify a vhsmAddress"),
-			Entry("storage class", func(c *coco.Config) { c.StorageClass = "" }, "Confidential storage class not defined"),
-			Entry("secret store", func(c *coco.Config) { c.ClusterSecretStores = nil }, "No secret store is configured"),
+			Entry("no vHSM", config, nil, "needs a vhsmAddress"),
+			Entry("empty vHSM", config, new(""), "needs a vhsmAddress"),
+			Entry("no storage class", coco.Config{ClusterSecretStores: config.ClusterSecretStores}, new("https://vhsm.example.com"), "storage class not defined"),
+			Entry("vHSM without a store", config, new("https://unknown.example.com"), "No secret store is configured"),
+			Entry("path case differs", config, new("https://other.example.com/A"), "No secret store is configured"),
 		)
-
-		It("rejects a requested vHSM without a store", func() {
-			_, err := full.Resolve(new("https://unknown"))
-
-			Expect(err).To(MatchError(provider.ErrInvalidArgument))
-			Expect(err).To(MatchError(ContainSubstring("No secret store is configured")))
-		})
 	})
 
 	Describe("Validate", func() {
 		valid := coco.Config{
-			VHSMURL:             "https://vhsm.example.com",
 			ClusterSecretStores: map[string]string{"https://vhsm.example.com/": "vhsm-default", "https://other.example.com": "vhsm.other"},
 		}
 
@@ -71,13 +64,6 @@ var _ = Describe("Config", func() {
 			Expect(coco.Config{}.Validate()).To(Succeed())
 		})
 
-		It("accepts stores without a default vHSM", func() {
-			config := valid
-			config.VHSMURL = ""
-
-			Expect(config.Validate()).To(Succeed())
-		})
-
 		DescribeTable("rejects stores that would fail requests",
 			func(change func(*coco.Config), msg string) {
 				config := valid
@@ -86,7 +72,6 @@ var _ = Describe("Config", func() {
 
 				Expect(config.Validate()).To(MatchError(ContainSubstring(msg)))
 			},
-			Entry("no store for the default vHSM", func(c *coco.Config) { c.VHSMURL = "https://unknown.example.com" }, "default vHSM https://unknown.example.com"),
 			Entry("invalid store name", func(c *coco.Config) { c.ClusterSecretStores["https://third.example.com"] = "Bad_Name" }, `"Bad_Name"`),
 			Entry("empty vHSM URL", func(c *coco.Config) { c.ClusterSecretStores[" "] = "vhsm-empty" }, "has no vHSM URL"),
 			Entry("same vHSM twice", func(c *coco.Config) { c.ClusterSecretStores["HTTPS://VHSM.example.com"] = "vhsm-dup" }, "are the same"),

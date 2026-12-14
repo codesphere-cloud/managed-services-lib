@@ -64,8 +64,8 @@ func (v SecretValue) source(workloadID string) (*string, string, error) {
 
 // ApplySecrets fills each Secret from the vHSM through ESO. It creates only
 // what is missing, so it is safe to call again.
-func (c Config) ApplySecrets(ctx context.Context, k client.KubernetesClient, s Secrets) error {
-	objs, err := c.externalSecrets(s)
+func (t Target) ApplySecrets(ctx context.Context, k client.KubernetesClient, s Secrets) error {
+	objs, err := t.externalSecrets(s)
 	if err != nil {
 		return fmt.Errorf("%w: %w", provider.ErrInvalidArgument, err)
 	}
@@ -158,16 +158,12 @@ type remoteRef struct {
 }
 
 // One ExternalSecret per Secret, named like it.
-func (c Config) externalSecrets(s Secrets) ([]*externalSecret, error) {
-	if s.WorkloadID == "" || c.VHSMURL == "" || s.Namespace == "" {
-		return nil, errors.New("secrets need a workload ID, vHSM URL and namespace")
+func (t Target) externalSecrets(s Secrets) ([]*externalSecret, error) {
+	if s.WorkloadID == "" || t.ClusterSecretStore == "" || s.Namespace == "" {
+		return nil, errors.New("secrets need a workload ID, ClusterSecretStore and namespace")
 	}
 	if len(s.Secrets) == 0 {
 		return nil, errors.New("secrets need at least one Secret")
-	}
-	store, ok := c.clusterSecretStore()
-	if !ok {
-		return nil, errors.New("no secret store is configured for this vHSM address. Please contact the cluster administrator")
 	}
 	// The store reads from the root namespace, so every key names the team's namespace.
 	vhsmNamespace := provider.NamespaceForTeam(s.TeamID)
@@ -200,7 +196,7 @@ func (c Config) externalSecrets(s Secrets) ([]*externalSecret, error) {
 			ObjectMeta: metav1.ObjectMeta{Name: secret.Name, Namespace: s.Namespace, Labels: s.Labels},
 			Spec: externalSecretSpec{
 				RefreshInterval: refreshInterval,
-				SecretStoreRef:  secretStoreRef{Kind: "ClusterSecretStore", Name: store},
+				SecretStoreRef:  secretStoreRef{Kind: "ClusterSecretStore", Name: t.ClusterSecretStore},
 				Target: externalSecretTarget{
 					Name: secret.Name,
 					// Retain keeps the Secret when a vHSM value goes missing.

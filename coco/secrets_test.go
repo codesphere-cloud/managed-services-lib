@@ -25,7 +25,7 @@ var _ = Describe("ApplySecrets", func() {
 	var (
 		ctx     context.Context
 		kube    *mocks.MockKubernetesClient
-		config  coco.Config
+		target  coco.Target
 		secrets coco.Secrets
 		created map[string]string
 	)
@@ -34,13 +34,7 @@ var _ = Describe("ApplySecrets", func() {
 		ctx = context.Background()
 		kube = mocks.NewMockKubernetesClient(GinkgoT())
 		created = map[string]string{}
-		config = coco.Config{
-			VHSMURL: "https://vhsm.example.com",
-			ClusterSecretStores: map[string]string{
-				"https://vhsm.example.com/":   "vhsm-default",
-				"https://other.example.com/a": "vhsm-other",
-			},
-		}
+		target = coco.Target{VHSMURL: "https://vhsm.example.com", StorageClass: "confidential", ClusterSecretStore: "vhsm-default"}
 		secrets = coco.Secrets{
 			WorkloadID: workloadID,
 			TeamID:     42,
@@ -76,7 +70,7 @@ var _ = Describe("ApplySecrets", func() {
 	It("creates an ExternalSecret per Secret, reading through the vHSM's store", func() {
 		recordCreates()
 
-		Expect(config.ApplySecrets(ctx, kube, secrets)).To(Succeed())
+		Expect(target.ApplySecrets(ctx, kube, secrets)).To(Succeed())
 		Expect(created).To(HaveLen(2))
 		Expect(created["svc-1-user"]).To(MatchJSON(`{
 			"apiVersion": "external-secrets.io/v1",
@@ -124,43 +118,27 @@ var _ = Describe("ApplySecrets", func() {
 				return u, nil
 			})
 
-		Expect(config.ApplySecrets(ctx, kube, secrets)).To(Succeed())
+		Expect(target.ApplySecrets(ctx, kube, secrets)).To(Succeed())
 		Expect(created).To(HaveKey("svc-1-admin"))
 	})
 
-	DescribeTable("matches the store regardless of host case and trailing slashes",
-		func(vhsmURL, store string) {
-			recordCreates()
-			config.VHSMURL = vhsmURL
-
-			Expect(config.ApplySecrets(ctx, kube, secrets)).To(Succeed())
-			Expect(created["svc-1-user"]).To(ContainSubstring(`"name":"` + store + `"`))
-		},
-		Entry("same", "https://vhsm.example.com/", "vhsm-default"),
-		Entry("no slash", "https://vhsm.example.com", "vhsm-default"),
-		Entry("host case", "HTTPS://VHSM.Example.com//", "vhsm-default"),
-		Entry("path", " https://other.example.com/a/ ", "vhsm-other"),
-	)
-
 	DescribeTable("rejects what can't be synced before creating anything",
-		func(change func(*coco.Config, *coco.Secrets)) {
-			change(&config, &secrets)
+		func(change func(*coco.Target, *coco.Secrets)) {
+			change(&target, &secrets)
 
-			Expect(config.ApplySecrets(ctx, kube, secrets)).To(MatchError(provider.ErrInvalidArgument))
+			Expect(target.ApplySecrets(ctx, kube, secrets)).To(MatchError(provider.ErrInvalidArgument))
 		},
-		Entry("workload ID", func(_ *coco.Config, s *coco.Secrets) { s.WorkloadID = "" }),
-		Entry("vHSM URL", func(c *coco.Config, _ *coco.Secrets) { c.VHSMURL = "" }),
-		Entry("namespace", func(_ *coco.Config, s *coco.Secrets) { s.Namespace = "" }),
-		Entry("secrets", func(_ *coco.Config, s *coco.Secrets) { s.Secrets = nil }),
-		Entry("value with both sources", func(_ *coco.Config, s *coco.Secrets) {
+		Entry("workload ID", func(_ *coco.Target, s *coco.Secrets) { s.WorkloadID = "" }),
+		Entry("store", func(t *coco.Target, _ *coco.Secrets) { t.ClusterSecretStore = "" }),
+		Entry("namespace", func(_ *coco.Target, s *coco.Secrets) { s.Namespace = "" }),
+		Entry("secrets", func(_ *coco.Target, s *coco.Secrets) { s.Secrets = nil }),
+		Entry("value with both sources", func(_ *coco.Target, s *coco.Secrets) {
 			s.Secrets[1].Data["admin-password"] = coco.SecretValue{Literal: new("x"), VHSMPath: "x"}
 		}),
-		Entry("vHSM without a store", func(c *coco.Config, _ *coco.Secrets) { c.VHSMURL = "https://unknown.example.com" }),
-		Entry("path case differs", func(c *coco.Config, _ *coco.Secrets) { c.VHSMURL = "https://other.example.com/A" }),
-		Entry("Secret without a vHSM value", func(_ *coco.Config, s *coco.Secrets) {
+		Entry("Secret without a vHSM value", func(_ *coco.Target, s *coco.Secrets) {
 			s.Secrets[1].Data = map[string]coco.SecretValue{"username": coco.Literal("app")}
 		}),
-		Entry("escaping app-secrets", func(_ *coco.Config, s *coco.Secrets) {
+		Entry("escaping app-secrets", func(_ *coco.Target, s *coco.Secrets) {
 			s.Secrets[1].Data["admin-password"] = coco.FromVHSM("../other")
 		}),
 	)
