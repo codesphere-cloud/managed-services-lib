@@ -48,6 +48,21 @@ type SecretValue struct {
 	VHSMPath string
 }
 
+// Returns the literal, or else the path below the team's vHSM namespace.
+func (v SecretValue) source(workloadID string) (*string, string, error) {
+	switch {
+	case v.Literal != nil && v.VHSMPath != "":
+		return nil, "", errors.New("set either a literal or a vHSM path")
+	case v.Literal != nil:
+		return v.Literal, "", nil
+	}
+	rel, ok := appSecretPath(v.VHSMPath)
+	if !ok {
+		return nil, "", fmt.Errorf("vHSM path %q must name a secret inside %s", v.VHSMPath, appSecretsDir)
+	}
+	return nil, vhsmAppSecretPath(workloadID, rel), nil
+}
+
 func Literal(v string) SecretValue { return SecretValue{Literal: &v} }
 
 func FromVHSM(appSecretPath string) SecretValue { return SecretValue{VHSMPath: appSecretPath} }
@@ -87,17 +102,14 @@ func (s Secrets) declaration(vhsmURL string) (string, error) {
 	for _, secret := range s.Secrets {
 		data := make(map[string]declaredValue, len(secret.Data))
 		for key, v := range secret.Data {
+			literal, vhsmPath, err := v.source(s.WorkloadID)
 			switch {
-			case v.Literal != nil && v.VHSMPath != "":
-				return "", fmt.Errorf("secret %s key %s: set either a literal or a vHSM path", secret.Name, key)
-			case v.Literal != nil:
-				data[key] = declaredValue{Value: v.Literal}
+			case err != nil:
+				return "", fmt.Errorf("secret %s key %s: %w", secret.Name, key, err)
+			case literal != nil:
+				data[key] = declaredValue{Value: literal}
 			default:
-				rel, ok := appSecretPath(v.VHSMPath)
-				if !ok {
-					return "", fmt.Errorf("secret %s key %s: vHSM path %q must name a secret inside %s", secret.Name, key, v.VHSMPath, appSecretsDir)
-				}
-				data[key] = declaredValue{ValueFrom: &valueFrom{Path: vhsmAppSecretPath(s.WorkloadID, rel), Key: "value"}}
+				data[key] = declaredValue{ValueFrom: &valueFrom{Path: vhsmPath, Key: "value"}}
 			}
 		}
 		secrets = append(secrets, declaredSecret{Name: secret.Name, Labels: secret.Labels, Data: data})
@@ -124,9 +136,10 @@ func (c Config) ApplySecrets(ctx context.Context, k client.KubernetesClient, s S
 		if err != nil {
 			return err
 		}
+		name, _, _ := unstructured.NestedString(u, "metadata", "name")
 		_, err = k.Create(ctx, o.api, s.Namespace, &unstructured.Unstructured{Object: u})
 		if err != nil && !errors.Is(err, client.ErrResourceConflict) {
-			return fmt.Errorf("creating secret sync %s %s: %w", o.api.Plural, s.Name, err)
+			return fmt.Errorf("creating secret sync %s %s: %w", o.api.Plural, name, err)
 		}
 	}
 	return nil
@@ -141,11 +154,18 @@ var secretSyncAPIs = []model.APIResource{model.DeploymentAPI, model.RoleBindingA
 // Objects that are already gone are skipped.
 func DeleteSecrets(ctx context.Context, k client.KubernetesClient, namespace, name string, secretNames ...string) error {
 	var errs []error
-	for _, api := range secretSyncAPIs {
+	del := func(api model.APIResource, name string) {
 		err := k.Delete(ctx, model.ResourceRef{APIResource: api, Name: name, Namespace: namespace})
 		if err != nil && !errors.Is(err, client.ErrResourceNotFound) {
 			errs = append(errs, fmt.Errorf("deleting secret sync %s %s: %w", api.Plural, name, err))
 		}
+	}
+	for _, api := range secretSyncAPIs {
+		del(api, name)
+	}
+	// ESO writes a deleted Secret again while its ExternalSecret exists.
+	for _, secret := range secretNames {
+		del(model.ExternalSecretAPI, secret)
 	}
 	for _, secret := range secretNames {
 		err := k.DeleteSecret(ctx, namespace, secret)
@@ -171,15 +191,18 @@ type object struct {
 
 // In creation order.
 func (c Config) secretObjects(s Secrets) ([]object, error) {
-	if c.SecretSyncImage == "" {
-		return nil, errors.New("secret sync image not defined. Please contact the cluster administrator")
-	}
 	if s.WorkloadID == "" || c.VHSMURL == "" || s.Namespace == "" || s.Name == "" {
 		return nil, errors.New("secret sync needs a workload ID, vHSM URL, namespace and name")
 	}
 	// An empty ResourceNames would let the syncer read every Secret in the namespace.
 	if len(s.Secrets) == 0 {
 		return nil, errors.New("secret sync needs at least one Secret")
+	}
+	if c.UseESO {
+		return c.externalSecrets(s)
+	}
+	if c.SecretSyncImage == "" {
+		return nil, errors.New("secret sync image not defined. Please contact the cluster administrator")
 	}
 	decl, err := s.declaration(c.VHSMURL)
 	if err != nil {

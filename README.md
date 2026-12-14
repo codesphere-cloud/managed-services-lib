@@ -216,6 +216,13 @@ the building blocks; the provider converts them to its Kubernetes objects:
   pass them to `Config.ApplySecrets`, which creates what is missing and is safe to repeat. When
   the service is deleted, `coco.DeleteSecrets` with the same `Secrets.Name` stops the sync and
   deletes the Secrets. Which backend syncs them is the lib's choice.
+- With `Config.UseESO` (needs Dyneemes 1.5 with EAT), `ApplySecrets` creates one
+  `ExternalSecret` per Secret, with the Secret's name, in place of the Dyneemes secret syncer. It reads through the
+  pre-provisioned ClusterSecretStore that `Config.ClusterSecretStores` maps the vHSM URL to, and
+  fails with `ErrInvalidArgument` for a vHSM without one, so call it before creating anything
+  else. Every Secret needs at least one value from the vHSM. The provider needs `create` and
+  `delete` on `externalsecrets.external-secrets.io`. Call `Config.Validate` at startup. Existing
+  services keep their backend; `DeleteSecrets` removes either.
 
 ## Telemetry
 

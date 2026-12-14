@@ -124,6 +124,12 @@ var (
 		Version: "v1",
 		Plural:  "rolebindings",
 	}
+
+	ExternalSecretAPI = APIResource{
+		Group:   "external-secrets.io",
+		Version: "v1",
+		Plural:  "externalsecrets",
+	}
 )
 
 // Codesphere label keys for managed service resources.

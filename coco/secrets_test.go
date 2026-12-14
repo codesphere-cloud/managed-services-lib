@@ -256,9 +256,8 @@ var _ = Describe("DeleteSecrets", func() {
 
 	expectDeletes := func(err error) {
 		kube.EXPECT().Delete(ctx, mock.Anything).RunAndReturn(func(_ context.Context, ref model.ResourceRef) error {
-			Expect(ref.Name).To(Equal("secret-sync-svc-1"))
 			Expect(ref.Namespace).To(Equal("ms-ns"))
-			deleted = append(deleted, ref.Plural)
+			deleted = append(deleted, ref.Plural+" "+ref.Name)
 			return err
 		})
 		kube.EXPECT().DeleteSecret(ctx, "ms-ns", "svc-1-user").RunAndReturn(func(context.Context, string, string) error {
@@ -267,11 +266,18 @@ var _ = Describe("DeleteSecrets", func() {
 		})
 	}
 
-	It("stops the syncer first and deletes its Secrets last", func() {
+	It("stops the syncer and ESO first and deletes the Secrets last", func() {
 		expectDeletes(nil)
 
 		Expect(coco.DeleteSecrets(ctx, kube, "ms-ns", "secret-sync-svc-1", "svc-1-user")).To(Succeed())
-		Expect(deleted).To(Equal([]string{"deployments", "rolebindings", "roles", "serviceaccounts", "secret"}))
+		Expect(deleted).To(Equal([]string{
+			"deployments secret-sync-svc-1",
+			"rolebindings secret-sync-svc-1",
+			"roles secret-sync-svc-1",
+			"serviceaccounts secret-sync-svc-1",
+			"externalsecrets svc-1-user",
+			"secret",
+		}))
 	})
 
 	It("skips what is already gone", func() {
