@@ -45,17 +45,6 @@ func Literal(v string) SecretValue { return SecretValue{literal: &v} }
 
 func FromVHSM(appSecretPath string) SecretValue { return SecretValue{vhsmPath: appSecretPath} }
 
-func (v SecretValue) source(workloadID string) (*string, string, error) {
-	if v.literal != nil {
-		return v.literal, "", nil
-	}
-	rel, ok := appSecretPath(v.vhsmPath)
-	if !ok {
-		return nil, "", fmt.Errorf("vHSM path %q must name a secret inside %s", v.vhsmPath, appSecretsDir)
-	}
-	return nil, vhsmAppSecretPath(workloadID, rel), nil
-}
-
 func (t Target) ApplySecrets(ctx context.Context, k client.KubernetesClient, s Secrets) error {
 	objs, err := t.externalSecrets(s)
 	if err != nil {
@@ -155,20 +144,21 @@ func (t Target) externalSecrets(s Secrets) ([]*externalSecret, error) {
 		template := make(map[string]string, len(secret.Data))
 		var data []externalSecretData
 		for _, key := range slices.Sorted(maps.Keys(secret.Data)) {
-			literal, vhsmPath, err := secret.Data[key].source(s.WorkloadID)
-			if err != nil {
-				return nil, fmt.Errorf("secret %s key %s: %w", secret.Name, key, err)
-			}
+			v := secret.Data[key]
 			// Quoted, so ESO doesn't run template syntax inside the value.
-			if literal != nil {
-				template[key] = "{{ " + strconv.Quote(*literal) + " }}"
+			if v.literal != nil {
+				template[key] = "{{ " + strconv.Quote(*v.literal) + " }}"
 				continue
+			}
+			rel, ok := appSecretPath(v.vhsmPath)
+			if !ok {
+				return nil, fmt.Errorf("secret %s key %s: vHSM path %q must name a secret inside %s", secret.Name, key, v.vhsmPath, appSecretsDir)
 			}
 			template[key] = "{{ index . " + strconv.Quote(key) + " }}"
 			data = append(data, externalSecretData{
 				SecretKey: key,
 				// The explicit data segment keeps ESO from adding one after the namespace.
-				RemoteRef: remoteRef{Key: vhsmNamespace + "/" + vhsmPath, Property: "value"},
+				RemoteRef: remoteRef{Key: vhsmNamespace + "/" + vhsmAppSecretPath(s.WorkloadID, rel), Property: "value"},
 			})
 		}
 		if len(data) == 0 {
