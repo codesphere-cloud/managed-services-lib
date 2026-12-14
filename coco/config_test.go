@@ -5,6 +5,7 @@ package coco_test
 
 import (
 	"maps"
+	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -28,7 +29,7 @@ var _ = Describe("Config", func() {
 				t, err := config.Resolve(new(vhsmURL))
 
 				Expect(err).NotTo(HaveOccurred())
-				Expect(t).To(Equal(coco.Target{VHSMURL: vhsmURL, StorageClass: "confidential", ClusterSecretStore: store}))
+				Expect(t).To(Equal(coco.Target{VHSMURL: strings.TrimSpace(vhsmURL), StorageClass: "confidential", ClusterSecretStore: store}))
 			},
 			Entry("same", "https://vhsm.example.com/", "vhsm-default"),
 			Entry("no slash", "https://vhsm.example.com", "vhsm-default"),

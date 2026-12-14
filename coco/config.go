@@ -35,7 +35,7 @@ func (c Config) Resolve(vhsmAddress *string) (Target, error) {
 	want := normalizeVHSMURL(*vhsmAddress)
 	for vhsmURL, store := range c.ClusterSecretStores {
 		if normalizeVHSMURL(vhsmURL) == want {
-			return Target{VHSMURL: *vhsmAddress, StorageClass: c.StorageClass, ClusterSecretStore: store}, nil
+			return Target{VHSMURL: strings.TrimSpace(*vhsmAddress), StorageClass: c.StorageClass, ClusterSecretStore: store}, nil
 		}
 	}
 	return Target{}, fmt.Errorf("%w: No secret store is configured for this vHSM address. Please contact the cluster administrator", provider.ErrInvalidArgument)
