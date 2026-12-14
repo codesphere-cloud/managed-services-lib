@@ -23,16 +23,18 @@ import (
 	"github.com/codesphere-cloud/managed-services-lib/provider"
 )
 
-const SecretSyncAnnotation = "dyneemes.enclaive.io/secret-sync"
+const secretSyncAnnotation = "dyneemes.enclaive.io/secret-sync"
 
 const secretSyncRefreshInterval = "10s"
 
 type Secrets struct {
-	WorkloadID       string
-	TeamID           int
-	Namespace        string
-	Name             string
-	Labels           map[string]string
+	WorkloadID string
+	TeamID     int
+	Namespace  string
+	// Name names the secret syncer's objects. Pass the same to DeleteSecrets.
+	Name   string
+	Labels map[string]string
+	// ImagePullSecrets are only for the secret syncer's pod.
 	ImagePullSecrets []string
 	Secrets          []Secret
 }
@@ -215,7 +217,7 @@ func (c Config) secretObjects(s Secrets) ([]object, error) {
 	selector := map[string]string{"app": s.Name}
 	podLabels := labels.Merge(s.Labels, selector)
 	annotations := NitrideAnnotations(s.WorkloadID, c.VHSMURL)
-	annotations[SecretSyncAnnotation] = decl
+	annotations[secretSyncAnnotation] = decl
 	var pullSecrets []corev1.LocalObjectReference
 	for _, name := range s.ImagePullSecrets {
 		pullSecrets = append(pullSecrets, corev1.LocalObjectReference{Name: name})
@@ -260,7 +262,7 @@ func (c Config) secretObjects(s Secrets) ([]object, error) {
 							Image:           c.SecretSyncImage,
 							ImagePullPolicy: corev1.PullIfNotPresent,
 							Env: []corev1.EnvVar{{Name: "SECRET_SYNC_DECLARATION", ValueFrom: &corev1.EnvVarSource{
-								FieldRef: &corev1.ObjectFieldSelector{FieldPath: "metadata.annotations['" + SecretSyncAnnotation + "']"},
+								FieldRef: &corev1.ObjectFieldSelector{FieldPath: "metadata.annotations['" + secretSyncAnnotation + "']"},
 							}}},
 							Ports:          []corev1.ContainerPort{{Name: "health", ContainerPort: 8080}},
 							LivenessProbe:  httpProbe("/healthz"),

@@ -88,7 +88,7 @@ var _ = Describe("ApplySecrets", func() {
 
 	It("declares which vHSM secrets go into which Secrets", func() {
 		apply()
-		Expect(objs.Deployment.Spec.Template.Annotations[coco.SecretSyncAnnotation]).To(MatchJSON(`{
+		Expect(objs.Deployment.Spec.Template.Annotations["dyneemes.enclaive.io/secret-sync"]).To(MatchJSON(`{
 			"apiVersion": "dyneemes.enclaive.io/v1alpha1",
 			"vHSM": {"address": "https://vhsm.example.com", "authMount": "userpass", "namespace": "rg-42"},
 			"refreshInterval": "10s",
@@ -172,7 +172,7 @@ var _ = Describe("ApplySecrets", func() {
 		})
 
 		It("runs the syncer enclaved, outside the mesh, with the declaration on its pod", func() {
-			decl := objs.Deployment.Spec.Template.Annotations[coco.SecretSyncAnnotation]
+			decl := objs.Deployment.Spec.Template.Annotations["dyneemes.enclaive.io/secret-sync"]
 			probe := func(path string) *corev1.Probe {
 				return &corev1.Probe{ProbeHandler: corev1.ProbeHandler{HTTPGet: &corev1.HTTPGetAction{Path: path, Port: intstr.FromString("health")}}}
 			}

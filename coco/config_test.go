@@ -15,7 +15,13 @@ import (
 
 var _ = Describe("Config", func() {
 	Describe("Resolve", func() {
-		full := coco.Config{VHSMURL: "https://default", StorageClass: "confidential"}
+		full := coco.Config{VHSMURL: "https://default", StorageClass: "confidential", SecretSyncImage: "secret-sync:1"}
+		eso := coco.Config{
+			VHSMURL:             "https://default",
+			StorageClass:        "confidential",
+			UseESO:              true,
+			ClusterSecretStores: map[string]string{"https://default": "vhsm-default", "https://requested": "vhsm-requested"},
+		}
 
 		It("prefers the requested vHSM", func() {
 			c, err := full.Resolve(new("https://requested"))
@@ -42,7 +48,22 @@ var _ = Describe("Config", func() {
 			},
 			Entry("vHSM", func(c *coco.Config) { c.VHSMURL = "" }, "Please specify a vhsmAddress"),
 			Entry("storage class", func(c *coco.Config) { c.StorageClass = "" }, "Confidential storage class not defined"),
+			Entry("syncer image", func(c *coco.Config) { c.SecretSyncImage = "" }, "Secret sync image not defined"),
 		)
+
+		It("needs no syncer image with ESO", func() {
+			c, err := eso.Resolve(new("https://requested/"))
+
+			Expect(err).NotTo(HaveOccurred())
+			Expect(c.VHSMURL).To(Equal("https://requested/"))
+		})
+
+		It("rejects a vHSM without a store with ESO", func() {
+			_, err := eso.Resolve(new("https://unknown"))
+
+			Expect(err).To(MatchError(provider.ErrInvalidArgument))
+			Expect(err).To(MatchError(ContainSubstring("No secret store is configured")))
+		})
 	})
 
 	Describe("Validate", func() {

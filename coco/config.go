@@ -15,8 +15,9 @@ import (
 )
 
 type Config struct {
-	VHSMURL         string
-	StorageClass    string
+	VHSMURL      string
+	StorageClass string
+	// SecretSyncImage is only for the Dyneemes secret syncer, not ESO.
 	SecretSyncImage string
 	// UseESO syncs Secrets with the confidential External Secrets Operator
 	// instead of the Dyneemes secret syncer. Needs Dyneemes 1.5 with EAT.
@@ -26,6 +27,8 @@ type Config struct {
 	ClusterSecretStores map[string]string
 }
 
+// Resolve picks the vHSM and checks that the cluster can host a confidential
+// service on it with the configured secret backend.
 func (c Config) Resolve(vhsmAddress *string) (Config, error) {
 	if vhsmAddress != nil {
 		c.VHSMURL = *vhsmAddress
@@ -35,6 +38,12 @@ func (c Config) Resolve(vhsmAddress *string) (Config, error) {
 		return Config{}, fmt.Errorf("%w: VHSM Address not defined. Please specify a vhsmAddress or contact the cluster administrator to define a default address", provider.ErrInvalidArgument)
 	case c.StorageClass == "":
 		return Config{}, fmt.Errorf("%w: Confidential storage class not defined. Please contact the cluster administrator", provider.ErrInvalidArgument)
+	case c.UseESO:
+		if _, ok := c.clusterSecretStore(); !ok {
+			return Config{}, fmt.Errorf("%w: No secret store is configured for this vHSM address. Please contact the cluster administrator", provider.ErrInvalidArgument)
+		}
+	case c.SecretSyncImage == "":
+		return Config{}, fmt.Errorf("%w: Secret sync image not defined. Please contact the cluster administrator", provider.ErrInvalidArgument)
 	}
 	return c, nil
 }
