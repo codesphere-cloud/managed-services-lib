@@ -14,23 +14,17 @@ import (
 	"github.com/codesphere-cloud/managed-services-lib/provider"
 )
 
-// Config is the cluster's CoCo setup; the provider fills it from its own config.
 type Config struct {
-	StorageClass string
-	// ClusterSecretStores maps the vHSM URLs the cluster serves to the
-	// pre-provisioned ClusterSecretStores that ESO reads them through.
+	StorageClass        string
 	ClusterSecretStores map[string]string
 }
 
-// Target is where one confidential service runs.
 type Target struct {
 	VHSMURL            string
 	StorageClass       string
 	ClusterSecretStore string
 }
 
-// Resolve checks that the cluster can host a confidential service on the
-// requested vHSM.
 func (c Config) Resolve(vhsmAddress *string) (Target, error) {
 	switch {
 	case vhsmAddress == nil || *vhsmAddress == "":
@@ -47,7 +41,6 @@ func (c Config) Resolve(vhsmAddress *string) (Target, error) {
 	return Target{}, fmt.Errorf("%w: No secret store is configured for this vHSM address. Please contact the cluster administrator", provider.ErrInvalidArgument)
 }
 
-// Validate checks the cluster's config at startup.
 func (c Config) Validate() error {
 	var errs []error
 	seen := make(map[string]string, len(c.ClusterSecretStores))
@@ -66,8 +59,6 @@ func (c Config) Validate() error {
 	return errors.Join(errs...)
 }
 
-// Scheme and host are case-insensitive and trailing slashes of the path don't
-// matter. The rest of the URL must match exactly.
 func normalizeVHSMURL(raw string) string {
 	raw = strings.TrimSpace(raw)
 	u, err := url.Parse(raw)

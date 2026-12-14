@@ -26,44 +26,36 @@ type Secrets struct {
 	WorkloadID string
 	TeamID     int
 	Namespace  string
-	// Labels go on the ExternalSecrets.
-	Labels  map[string]string
-	Secrets []Secret
+	Labels     map[string]string
+	Secrets    []Secret
 }
 
 type Secret struct {
-	Name string
-	// Labels go on the Secret.
+	Name   string
 	Labels map[string]string
 	Data   map[string]SecretValue
 }
 
 type SecretValue struct {
-	Literal  *string
-	VHSMPath string
+	literal  *string
+	vhsmPath string
 }
 
-func Literal(v string) SecretValue { return SecretValue{Literal: &v} }
+func Literal(v string) SecretValue { return SecretValue{literal: &v} }
 
-func FromVHSM(appSecretPath string) SecretValue { return SecretValue{VHSMPath: appSecretPath} }
+func FromVHSM(appSecretPath string) SecretValue { return SecretValue{vhsmPath: appSecretPath} }
 
-// Returns the literal, or else the path below the team's vHSM namespace.
 func (v SecretValue) source(workloadID string) (*string, string, error) {
-	switch {
-	case v.Literal != nil && v.VHSMPath != "":
-		return nil, "", errors.New("set either a literal or a vHSM path")
-	case v.Literal != nil:
-		return v.Literal, "", nil
+	if v.literal != nil {
+		return v.literal, "", nil
 	}
-	rel, ok := appSecretPath(v.VHSMPath)
+	rel, ok := appSecretPath(v.vhsmPath)
 	if !ok {
-		return nil, "", fmt.Errorf("vHSM path %q must name a secret inside %s", v.VHSMPath, appSecretsDir)
+		return nil, "", fmt.Errorf("vHSM path %q must name a secret inside %s", v.vhsmPath, appSecretsDir)
 	}
 	return nil, vhsmAppSecretPath(workloadID, rel), nil
 }
 
-// ApplySecrets fills each Secret from the vHSM through ESO. It creates only
-// what is missing, so it is safe to call again.
 func (t Target) ApplySecrets(ctx context.Context, k client.KubernetesClient, s Secrets) error {
 	objs, err := t.externalSecrets(s)
 	if err != nil {
@@ -85,9 +77,6 @@ func (t Target) ApplySecrets(ctx context.Context, k client.KubernetesClient, s S
 // Services created before ESO run a secret syncer with these objects.
 var legacySyncerAPIs = []model.APIResource{model.DeploymentAPI, model.RoleBindingAPI, model.RoleAPI, model.ServiceAccountAPI}
 
-// DeleteSecrets is for deleting the service: it deletes the Secrets and what
-// fills them. legacySyncer names the secret syncer of a service created before
-// ESO. Objects that are already gone are skipped.
 func DeleteSecrets(ctx context.Context, k client.KubernetesClient, namespace, legacySyncer string, secretNames ...string) error {
 	var errs []error
 	del := func(api model.APIResource, name string) {
@@ -102,12 +91,7 @@ func DeleteSecrets(ctx context.Context, k client.KubernetesClient, namespace, le
 	}
 	for _, secret := range secretNames {
 		del(model.ExternalSecretAPI, secret)
-	}
-	for _, secret := range secretNames {
-		err := k.DeleteSecret(ctx, namespace, secret)
-		if err != nil && !errors.Is(err, client.ErrResourceNotFound) {
-			errs = append(errs, fmt.Errorf("deleting secret %s: %w", secret, err))
-		}
+		del(model.SecretAPI, secret)
 	}
 	return errors.Join(errs...)
 }
@@ -157,7 +141,6 @@ type remoteRef struct {
 	Property string `json:"property"`
 }
 
-// One ExternalSecret per Secret, named like it.
 func (t Target) externalSecrets(s Secrets) ([]*externalSecret, error) {
 	if s.WorkloadID == "" || t.ClusterSecretStore == "" || s.Namespace == "" {
 		return nil, errors.New("secrets need a workload ID, ClusterSecretStore and namespace")

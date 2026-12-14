@@ -57,9 +57,12 @@ var _ = Describe("ApplySecrets", func() {
 		}
 	})
 
-	recordCreates := func() {
+	recordCreates := func(existing string) {
 		kube.EXPECT().Create(ctx, model.ExternalSecretAPI, "ms-ns", mock.Anything).RunAndReturn(
 			func(_ context.Context, _ model.APIResource, _ string, u *unstructured.Unstructured) (*unstructured.Unstructured, error) {
+				if u.GetName() == existing {
+					return nil, client.ErrResourceConflict
+				}
 				b, err := json.Marshal(u.Object)
 				Expect(err).NotTo(HaveOccurred())
 				created[u.GetName()] = string(b)
@@ -68,7 +71,7 @@ var _ = Describe("ApplySecrets", func() {
 	}
 
 	It("creates an ExternalSecret per Secret, reading through the vHSM's store", func() {
-		recordCreates()
+		recordCreates("")
 
 		Expect(target.ApplySecrets(ctx, kube, secrets)).To(Succeed())
 		Expect(created).To(HaveLen(2))
@@ -109,14 +112,7 @@ var _ = Describe("ApplySecrets", func() {
 	})
 
 	It("keeps what already exists, so a retry creates the rest", func() {
-		kube.EXPECT().Create(ctx, model.ExternalSecretAPI, "ms-ns", mock.Anything).RunAndReturn(
-			func(_ context.Context, _ model.APIResource, _ string, u *unstructured.Unstructured) (*unstructured.Unstructured, error) {
-				if u.GetName() == "svc-1-user" {
-					return nil, client.ErrResourceConflict
-				}
-				created[u.GetName()] = ""
-				return u, nil
-			})
+		recordCreates("svc-1-user")
 
 		Expect(target.ApplySecrets(ctx, kube, secrets)).To(Succeed())
 		Expect(created).To(HaveKey("svc-1-admin"))
@@ -132,8 +128,8 @@ var _ = Describe("ApplySecrets", func() {
 		Entry("store", func(t *coco.Target, _ *coco.Secrets) { t.ClusterSecretStore = "" }),
 		Entry("namespace", func(_ *coco.Target, s *coco.Secrets) { s.Namespace = "" }),
 		Entry("secrets", func(_ *coco.Target, s *coco.Secrets) { s.Secrets = nil }),
-		Entry("value with both sources", func(_ *coco.Target, s *coco.Secrets) {
-			s.Secrets[1].Data["admin-password"] = coco.SecretValue{Literal: new("x"), VHSMPath: "x"}
+		Entry("empty value", func(_ *coco.Target, s *coco.Secrets) {
+			s.Secrets[1].Data["admin-password"] = coco.SecretValue{}
 		}),
 		Entry("Secret without a vHSM value", func(_ *coco.Target, s *coco.Secrets) {
 			s.Secrets[1].Data = map[string]coco.SecretValue{"username": coco.Literal("app")}
@@ -163,10 +159,6 @@ var _ = Describe("DeleteSecrets", func() {
 			deleted = append(deleted, ref.Plural+" "+ref.Name)
 			return err
 		})
-		kube.EXPECT().DeleteSecret(ctx, "ms-ns", "svc-1-user").RunAndReturn(func(context.Context, string, string) error {
-			deleted = append(deleted, "secret")
-			return err
-		})
 	}
 
 	It("stops whatever fills the Secrets, including a legacy syncer, before deleting them", func() {
@@ -179,7 +171,7 @@ var _ = Describe("DeleteSecrets", func() {
 			"roles secret-sync-svc-1",
 			"serviceaccounts secret-sync-svc-1",
 			"externalsecrets svc-1-user",
-			"secret",
+			"secrets svc-1-user",
 		}))
 	})
 
