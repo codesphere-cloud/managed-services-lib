@@ -95,7 +95,7 @@ var _ = Describe("ApplySecrets", func() {
 					"template": {
 						"engineVersion": "v2",
 						"type": "kubernetes.io/basic-auth",
-						"metadata": {"labels": {"example.com/role": "user"}},
+						"metadata": {"labels": {"managed-services.codesphere.com/id": "svc-1", "example.com/role": "user"}},
 						"data": {
 							"password": "{{ index . \"password\" }}",
 							"username": "{{ \"{{ .password }} \\\"x\\\"\" }}"
@@ -113,6 +113,15 @@ var _ = Describe("ApplySecrets", func() {
 		}`))
 		Expect(created["svc-1-admin"]).To(ContainSubstring(`"admin-password":"{{ index . \"admin-password\" }}"`))
 		Expect(created["svc-1-admin"]).NotTo(ContainSubstring(`"type"`))
+		Expect(created["svc-1-admin"]).To(ContainSubstring(`"metadata":{"labels":{"managed-services.codesphere.com/id":"svc-1"}}`))
+	})
+
+	It("lets a Secret's own labels win over the service labels", func() {
+		recordCreates("")
+		secrets.Secrets[1].Labels = map[string]string{"managed-services.codesphere.com/id": "other"}
+
+		Expect(target.ApplySecrets(ctx, kube, secrets)).To(Succeed())
+		Expect(created["svc-1-admin"]).To(ContainSubstring(`"metadata":{"labels":{"managed-services.codesphere.com/id":"other"}}`))
 	})
 
 	It("keeps what already exists, so a retry creates the rest", func() {

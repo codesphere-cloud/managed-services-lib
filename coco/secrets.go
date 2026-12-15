@@ -27,8 +27,9 @@ type Secrets struct {
 	WorkloadID string
 	TeamID     int
 	Namespace  string
-	Labels     map[string]string
-	Secrets    []Secret
+	// Also set on every Secret; a Secret's own Labels win on a clash.
+	Labels  map[string]string
+	Secrets []Secret
 }
 
 type Secret struct {
@@ -182,7 +183,7 @@ func (t Target) externalSecrets(s Secrets) ([]*externalSecret, error) {
 					Template: secretTemplate{
 						EngineVersion: "v2",
 						Type:          secret.Type,
-						Metadata:      secretTemplateMetadata{Labels: secret.Labels},
+						Metadata:      secretTemplateMetadata{Labels: mergeLabels(s.Labels, secret.Labels)},
 						Data:          template,
 					},
 				},
@@ -191,4 +192,13 @@ func (t Target) externalSecrets(s Secrets) ([]*externalSecret, error) {
 		})
 	}
 	return objs, nil
+}
+
+func mergeLabels(service, secret map[string]string) map[string]string {
+	labels := maps.Clone(service)
+	if labels == nil {
+		labels = make(map[string]string, len(secret))
+	}
+	maps.Copy(labels, secret)
+	return labels
 }
