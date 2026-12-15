@@ -10,6 +10,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/stretchr/testify/mock"
+	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
 	"github.com/codesphere-cloud/managed-services-lib/client"
@@ -43,6 +44,7 @@ var _ = Describe("ApplySecrets", func() {
 			Secrets: []coco.Secret{
 				{
 					Name:   "svc-1-user",
+					Type:   corev1.SecretTypeBasicAuth,
 					Labels: map[string]string{"cnpg.io/reload": "true"},
 					Data: map[string]coco.SecretValue{
 						"username": coco.Literal(`{{ .password }} "x"`),
@@ -92,6 +94,7 @@ var _ = Describe("ApplySecrets", func() {
 					"deletionPolicy": "Retain",
 					"template": {
 						"engineVersion": "v2",
+						"type": "kubernetes.io/basic-auth",
 						"metadata": {"labels": {"cnpg.io/reload": "true"}},
 						"data": {
 							"password": "{{ index . \"password\" }}",
@@ -109,6 +112,7 @@ var _ = Describe("ApplySecrets", func() {
 			}
 		}`))
 		Expect(created["svc-1-admin"]).To(ContainSubstring(`"admin-password":"{{ index . \"admin-password\" }}"`))
+		Expect(created["svc-1-admin"]).NotTo(ContainSubstring(`"type"`))
 	})
 
 	It("keeps what already exists, so a retry creates the rest", func() {

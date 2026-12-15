@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 
+	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -31,7 +32,9 @@ type Secrets struct {
 }
 
 type Secret struct {
-	Name   string
+	Name string
+	// Empty means Opaque. Immutable once the Secret exists.
+	Type   corev1.SecretType
 	Labels map[string]string
 	Data   map[string]SecretValue
 }
@@ -112,6 +115,7 @@ type externalSecretTarget struct {
 
 type secretTemplate struct {
 	EngineVersion string                 `json:"engineVersion"`
+	Type          corev1.SecretType      `json:"type,omitempty"`
 	Metadata      secretTemplateMetadata `json:"metadata"`
 	Data          map[string]string      `json:"data"`
 }
@@ -177,6 +181,7 @@ func (t Target) externalSecrets(s Secrets) ([]*externalSecret, error) {
 					DeletionPolicy: "Retain",
 					Template: secretTemplate{
 						EngineVersion: "v2",
+						Type:          secret.Type,
 						Metadata:      secretTemplateMetadata{Labels: secret.Labels},
 						Data:          template,
 					},
