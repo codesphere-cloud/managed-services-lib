@@ -24,7 +24,7 @@ var _ = Describe("Config", func() {
 			},
 		}
 
-		DescribeTable("picks the store of the requested vHSM, ignoring host case and trailing slashes",
+		DescribeTable("picks the store of the requested vHSM, ignoring case and trailing slashes",
 			func(vhsmURL, store string) {
 				t, err := config.Resolve(new(vhsmURL))
 
@@ -35,6 +35,7 @@ var _ = Describe("Config", func() {
 			Entry("no slash", "https://vhsm.example.com", "vhsm-default"),
 			Entry("host case", "HTTPS://VHSM.Example.com//", "vhsm-default"),
 			Entry("path", " https://other.example.com/a/ ", "vhsm-other"),
+			Entry("path case", "https://other.example.com/A", "vhsm-other"),
 		)
 
 		DescribeTable("rejects the request when the cluster can't host it",
@@ -47,7 +48,6 @@ var _ = Describe("Config", func() {
 			Entry("no vHSM", config, nil, "needs a vhsmAddress"),
 			Entry("empty vHSM", config, new(""), "needs a vhsmAddress"),
 			Entry("vHSM without a store", config, new("https://unknown.example.com"), "No secret store is configured"),
-			Entry("path case differs", config, new("https://other.example.com/A"), "No secret store is configured"),
 		)
 	})
 
@@ -75,6 +75,10 @@ var _ = Describe("Config", func() {
 			Entry("invalid store name", func(c *coco.Config) { c.ClusterSecretStores["https://third.example.com"] = "Bad_Name" }, `"Bad_Name"`),
 			Entry("empty vHSM URL", func(c *coco.Config) { c.ClusterSecretStores[" "] = "vhsm-empty" }, "has no vHSM URL"),
 			Entry("same vHSM twice", func(c *coco.Config) { c.ClusterSecretStores["HTTPS://VHSM.example.com"] = "vhsm-dup" }, "are the same"),
+			Entry("same vHSM path in another case", func(c *coco.Config) {
+				c.ClusterSecretStores["https://third.example.com/a"] = "vhsm-third"
+				c.ClusterSecretStores["https://third.example.com/A"] = "vhsm-dup"
+			}, "are the same"),
 		)
 	})
 })
