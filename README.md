@@ -201,21 +201,26 @@ See the package docs and `provider/servicejob_usage_test.go` for details.
 ## Confidential compute
 
 A create request with `confidentialWorkloadId` asks for a confidential service (CoCo, enclaive
-Dyneemes). It and the optional `vhsmAddress` are sent on create and with every backup call, but
+Dyneemes). It and its `vhsmAddress` are sent on create and with every backup call, but
 not on update, so detect a confidential service on update from `coco.WorkloadAnnotation` on its
 pods. Package `coco` has
 the building blocks; the provider converts them to its Kubernetes objects:
 
-- `coco.Config` holds the cluster's default vHSM URL, confidential storage class and secret sync
-  image; the provider fills it from its own config. `Resolve` picks the vHSM and returns
-  `ErrInvalidArgument` when the cluster isn't set up for CoCo.
+- `coco.Config` holds the cluster's confidential storage class and the pre-provisioned
+  ClusterSecretStore of each vHSM URL it serves; the provider fills it from its own config and
+  calls `Validate` at startup. `Resolve` takes the request's `vhsmAddress`, which a confidential
+  create must have, and returns the service's `coco.Target`, or `ErrInvalidArgument` when no
+  store serves it. A provider with volumes rejects an empty `Target.StorageClass` itself.
 - `NitrideAnnotations` and `Tolerations` for every enclaved pod, plus `MeshAnnotations` for pods in
   the mesh. Don't set `runtimeClassName`; a webhook sets it from the annotations.
 - `ParseVaultRef` turns a `${{ vault['...'] }}` secret into its path below the workload's
-  `app-secrets`. Describe the Kubernetes Secrets to fill from the vHSM as `coco.Secrets` and
-  pass them to `Config.ApplySecrets`, which creates what is missing and is safe to repeat. When
-  the service is deleted, `coco.DeleteSecrets` with the same `Secrets.Name` stops the sync and
-  deletes the Secrets. Which backend syncs them is the lib's choice.
+  `app-secrets`. Describe the Kubernetes Secrets to fill from the vHSM as `coco.Secrets` and pass
+  them to `Target.ApplySecrets`. It creates one `ExternalSecret` per Secret, with the Secret's
+  name, for the confidential External Secrets Operator (Dyneemes 1.5 with EAT), only what is
+  missing, so it is safe to repeat. Every Secret needs at least one value from the vHSM. When the
+  service is deleted, `coco.DeleteSecrets` deletes the ExternalSecrets, the Secrets and the secret
+  syncer of a service created before ESO. The provider needs `create` and `delete` on
+  `externalsecrets.external-secrets.io`.
 
 ## Telemetry
 
