@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.21.0](https://github.com/codesphere-cloud/managed-services-lib/compare/v0.20.0...v0.21.0) (2026-12-15)
+
+
+### ⚠ BREAKING CHANGES
+
+* sync CoCo secrets with ESO instead of the secret syncer ([#91](https://github.com/codesphere-cloud/managed-services-lib/issues/91))
+
+### Features
+
+* sync CoCo secrets with ESO instead of the secret syncer ([#91](https://github.com/codesphere-cloud/managed-services-lib/issues/91)) ([40911c1](https://github.com/codesphere-cloud/managed-services-lib/commit/40911c13ac62b8b0eeb23f88acb112491fa157c0))
+
 ## [0.20.0](https://github.com/codesphere-cloud/managed-services-lib/compare/v0.19.0...v0.20.0) (2026-12-12)
 
 
