@@ -45,7 +45,7 @@ var _ = Describe("ApplySecrets", func() {
 				{
 					Name:   "svc-1-user",
 					Type:   corev1.SecretTypeBasicAuth,
-					Labels: map[string]string{"cnpg.io/reload": "true"},
+					Labels: map[string]string{"example.com/role": "user"},
 					Data: map[string]coco.SecretValue{
 						"username": coco.Literal(`{{ .password }} "x"`),
 						"password": coco.FromVHSM("pg/user"),
@@ -95,7 +95,7 @@ var _ = Describe("ApplySecrets", func() {
 					"template": {
 						"engineVersion": "v2",
 						"type": "kubernetes.io/basic-auth",
-						"metadata": {"labels": {"cnpg.io/reload": "true"}},
+						"metadata": {"labels": {"example.com/role": "user"}},
 						"data": {
 							"password": "{{ index . \"password\" }}",
 							"username": "{{ \"{{ .password }} \\\"x\\\"\" }}"
