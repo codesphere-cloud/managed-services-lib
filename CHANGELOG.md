@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.22.0](https://github.com/codesphere-cloud/managed-services-lib/compare/v0.21.0...v0.22.0) (2026-12-23)
+
+
+### ⚠ BREAKING CHANGES
+
+* replace KubernetesClient with the controller-runtime client ([#72](https://github.com/codesphere-cloud/managed-services-lib/issues/72))
+* move Kubernetes code into package kube ([#73](https://github.com/codesphere-cloud/managed-services-lib/issues/73))
+
+### Features
+
+* move Kubernetes code into package kube ([#73](https://github.com/codesphere-cloud/managed-services-lib/issues/73)) ([cd37ffe](https://github.com/codesphere-cloud/managed-services-lib/commit/cd37ffeedefc0880cd031170063cc14d5fedad75))
+* replace KubernetesClient with the controller-runtime client ([#72](https://github.com/codesphere-cloud/managed-services-lib/issues/72)) ([cf008db](https://github.com/codesphere-cloud/managed-services-lib/commit/cf008db6e839d2d68d4ee816b3b86bcb6490f4d3))
+
 ## [0.21.0](https://github.com/codesphere-cloud/managed-services-lib/compare/v0.20.0...v0.21.0) (2026-12-15)
 
 
