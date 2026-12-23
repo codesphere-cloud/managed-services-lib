@@ -1,7 +1,7 @@
 // Copyright (c) Codesphere Inc.
 // SPDX-License-Identifier: Apache-2.0
 
-package client_test
+package kube_test
 
 import (
 	"context"
@@ -19,8 +19,8 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 
 	"github.com/codesphere-cloud/managed-services-lib/client"
-	"github.com/codesphere-cloud/managed-services-lib/client/mocks"
-	"github.com/codesphere-cloud/managed-services-lib/model"
+	"github.com/codesphere-cloud/managed-services-lib/kube"
+	"github.com/codesphere-cloud/managed-services-lib/kube/mocks"
 )
 
 func toUnstructured(obj interface{}) *unstructured.Unstructured {
@@ -56,16 +56,16 @@ func pod(name string, age time.Duration) corev1.Pod {
 var _ = Describe("JobRunner", func() {
 	var (
 		ctx    context.Context
-		kube   *mocks.MockKubernetesClient
-		runner client.JobRunner
-		spec   client.JobSpec
+		k8s    *mocks.MockKubernetesClient
+		runner kube.JobRunner
+		spec   kube.JobSpec
 	)
 
 	BeforeEach(func() {
 		ctx = context.Background()
-		kube = new(mocks.MockKubernetesClient)
-		runner = client.NewJobRunner(kube)
-		spec = client.JobSpec{
+		k8s = new(mocks.MockKubernetesClient)
+		runner = kube.NewJobRunner(k8s)
+		spec = kube.JobSpec{
 			Name:    "s3-backup-x",
 			Image:   "job-image:1",
 			Command: []string{"/app/backup-job"},
@@ -75,7 +75,7 @@ var _ = Describe("JobRunner", func() {
 		}
 	})
 
-	AfterEach(func() { kube.AssertExpectations(GinkgoT()) })
+	AfterEach(func() { k8s.AssertExpectations(GinkgoT()) })
 
 	Describe("Run", func() {
 		It("creates the secret, then the job with the right container, env and limits", func() {
@@ -84,13 +84,13 @@ var _ = Describe("JobRunner", func() {
 			created := toUnstructured(&batchv1.Job{ObjectMeta: metav1.ObjectMeta{Name: spec.Name}})
 			created.SetUID("job-uid-123")
 
-			kube.On("CreateSecret", mock.Anything, "jobs-ns", mock.Anything).
+			k8s.On("CreateSecret", mock.Anything, "jobs-ns", mock.Anything).
 				Run(func(a mock.Arguments) { createdSecret = a.Get(2).(*corev1.Secret) }).
 				Return(&corev1.Secret{}, nil)
-			kube.On("Create", mock.Anything, model.JobAPI, "jobs-ns", mock.Anything).
+			k8s.On("Create", mock.Anything, kube.JobAPI, "jobs-ns", mock.Anything).
 				Run(func(a mock.Arguments) { createdJob = a.Get(3).(*unstructured.Unstructured) }).
 				Return(created, nil)
-			kube.On("Patch", mock.Anything, mock.Anything, mock.Anything).Return(nil)
+			k8s.On("Patch", mock.Anything, mock.Anything, mock.Anything).Return(nil)
 
 			Expect(runner.Run(ctx, "jobs-ns", spec)).To(Succeed())
 
@@ -126,11 +126,11 @@ var _ = Describe("JobRunner", func() {
 			created := toUnstructured(&batchv1.Job{ObjectMeta: metav1.ObjectMeta{Name: spec.Name}})
 			created.SetUID("job-uid-123")
 
-			kube.On("CreateSecret", mock.Anything, "jobs-ns", mock.Anything).Return(&corev1.Secret{}, nil)
-			kube.On("Create", mock.Anything, model.JobAPI, "jobs-ns", mock.Anything).
+			k8s.On("CreateSecret", mock.Anything, "jobs-ns", mock.Anything).Return(&corev1.Secret{}, nil)
+			k8s.On("Create", mock.Anything, kube.JobAPI, "jobs-ns", mock.Anything).
 				Run(func(a mock.Arguments) { createdJob = a.Get(3).(*unstructured.Unstructured) }).
 				Return(created, nil)
-			kube.On("Patch", mock.Anything, mock.Anything, mock.Anything).Return(nil)
+			k8s.On("Patch", mock.Anything, mock.Anything, mock.Anything).Return(nil)
 
 			Expect(runner.Run(ctx, "jobs-ns", spec)).To(Succeed())
 
@@ -139,22 +139,22 @@ var _ = Describe("JobRunner", func() {
 		})
 
 		It("adopts the secret under the created job for garbage collection", func() {
-			var ref model.ResourceRef
-			var patches []model.K8sPatch
+			var ref kube.ResourceRef
+			var patches []kube.PatchOp
 			created := toUnstructured(&batchv1.Job{ObjectMeta: metav1.ObjectMeta{Name: spec.Name}})
 			created.SetUID("job-uid-123")
 
-			kube.On("CreateSecret", mock.Anything, mock.Anything, mock.Anything).Return(&corev1.Secret{}, nil)
-			kube.On("Create", mock.Anything, model.JobAPI, mock.Anything, mock.Anything).Return(created, nil)
-			kube.On("Patch", mock.Anything, mock.Anything, mock.Anything).
+			k8s.On("CreateSecret", mock.Anything, mock.Anything, mock.Anything).Return(&corev1.Secret{}, nil)
+			k8s.On("Create", mock.Anything, kube.JobAPI, mock.Anything, mock.Anything).Return(created, nil)
+			k8s.On("Patch", mock.Anything, mock.Anything, mock.Anything).
 				Run(func(a mock.Arguments) {
-					ref = a.Get(1).(model.ResourceRef)
-					patches = a.Get(2).([]model.K8sPatch)
+					ref = a.Get(1).(kube.ResourceRef)
+					patches = a.Get(2).([]kube.PatchOp)
 				}).Return(nil)
 
 			Expect(runner.Run(ctx, "jobs-ns", spec)).To(Succeed())
 
-			Expect(ref.APIResource).To(Equal(model.SecretAPI))
+			Expect(ref.APIResource).To(Equal(kube.SecretAPI))
 			Expect(ref.Name).To(Equal("s3-backup-x"))
 			Expect(patches).To(HaveLen(1))
 			owners := patches[0].Value.([]metav1.OwnerReference)
@@ -163,87 +163,87 @@ var _ = Describe("JobRunner", func() {
 		})
 
 		It("is a no-op if the job already exists", func() {
-			kube.On("CreateSecret", mock.Anything, mock.Anything, mock.Anything).Return(&corev1.Secret{}, nil)
-			kube.On("Create", mock.Anything, model.JobAPI, mock.Anything, mock.Anything).
+			k8s.On("CreateSecret", mock.Anything, mock.Anything, mock.Anything).Return(&corev1.Secret{}, nil)
+			k8s.On("Create", mock.Anything, kube.JobAPI, mock.Anything, mock.Anything).
 				Return(nil, client.ErrResourceConflict)
 			// No Patch: adoption is skipped when the job was not freshly created.
 
 			Expect(runner.Run(ctx, "jobs-ns", spec)).To(Succeed())
-			kube.AssertNotCalled(GinkgoT(), "Patch", mock.Anything, mock.Anything, mock.Anything)
+			k8s.AssertNotCalled(GinkgoT(), "Patch", mock.Anything, mock.Anything, mock.Anything)
 		})
 
 		It("creates no secret when the spec has none", func() {
 			spec.Secrets = nil
 			created := toUnstructured(&batchv1.Job{ObjectMeta: metav1.ObjectMeta{Name: spec.Name}})
-			kube.On("Create", mock.Anything, model.JobAPI, mock.Anything, mock.Anything).Return(created, nil)
+			k8s.On("Create", mock.Anything, kube.JobAPI, mock.Anything, mock.Anything).Return(created, nil)
 
 			Expect(runner.Run(ctx, "jobs-ns", spec)).To(Succeed())
-			kube.AssertNotCalled(GinkgoT(), "CreateSecret", mock.Anything, mock.Anything, mock.Anything)
-			kube.AssertNotCalled(GinkgoT(), "Patch", mock.Anything, mock.Anything, mock.Anything)
+			k8s.AssertNotCalled(GinkgoT(), "CreateSecret", mock.Anything, mock.Anything, mock.Anything)
+			k8s.AssertNotCalled(GinkgoT(), "Patch", mock.Anything, mock.Anything, mock.Anything)
 		})
 	})
 
 	Describe("State", func() {
 		It("reports a succeeded job", func() {
 			done := metav1.Now()
-			kube.On("GetJob", mock.Anything, "jobs-ns", "s3-backup-x").Return(jobWithStatus(batchv1.JobStatus{
+			k8s.On("GetJob", mock.Anything, "jobs-ns", "s3-backup-x").Return(jobWithStatus(batchv1.JobStatus{
 				CompletionTime: &done,
 				Conditions:     []batchv1.JobCondition{{Type: batchv1.JobComplete, Status: corev1.ConditionTrue}},
 			}), nil)
 
 			st, err := runner.State(ctx, "jobs-ns", "s3-backup-x")
 			Expect(err).NotTo(HaveOccurred())
-			Expect(st.Phase).To(Equal(client.JobSucceeded))
+			Expect(st.Phase).To(Equal(kube.JobSucceeded))
 			Expect(st.FinishedAt).NotTo(BeNil())
 		})
 
 		It("reports a running job", func() {
-			kube.On("GetJob", mock.Anything, "jobs-ns", "s3-backup-x").Return(jobWithStatus(batchv1.JobStatus{
+			k8s.On("GetJob", mock.Anything, "jobs-ns", "s3-backup-x").Return(jobWithStatus(batchv1.JobStatus{
 				Active: 1,
 			}), nil)
 
 			st, err := runner.State(ctx, "jobs-ns", "s3-backup-x")
 			Expect(err).NotTo(HaveOccurred())
-			Expect(st.Phase).To(Equal(client.JobRunning))
+			Expect(st.Phase).To(Equal(kube.JobRunning))
 		})
 
 		It("reports a freshly created job as pending", func() {
-			kube.On("GetJob", mock.Anything, "jobs-ns", "s3-backup-x").Return(jobWithStatus(batchv1.JobStatus{}), nil)
+			k8s.On("GetJob", mock.Anything, "jobs-ns", "s3-backup-x").Return(jobWithStatus(batchv1.JobStatus{}), nil)
 
 			st, err := runner.State(ctx, "jobs-ns", "s3-backup-x")
 			Expect(err).NotTo(HaveOccurred())
-			Expect(st.Phase).To(Equal(client.JobPending))
+			Expect(st.Phase).To(Equal(kube.JobPending))
 		})
 
 		It("reports a failed job, enriching the reason with pod logs", func() {
-			kube.On("GetJob", mock.Anything, "jobs-ns", "s3-backup-x").Return(jobWithStatus(batchv1.JobStatus{
+			k8s.On("GetJob", mock.Anything, "jobs-ns", "s3-backup-x").Return(jobWithStatus(batchv1.JobStatus{
 				Conditions: []batchv1.JobCondition{{
 					Type: batchv1.JobFailed, Status: corev1.ConditionTrue, Message: "BackoffLimitExceeded",
 				}},
 			}), nil)
-			kube.On("ListPods", mock.Anything, "jobs-ns", "job-name=s3-backup-x").
+			k8s.On("ListPods", mock.Anything, "jobs-ns", "job-name=s3-backup-x").
 				Return([]corev1.Pod{pod("s3-backup-x-abc", 0)}, nil)
-			kube.On("GetPodLogs", mock.Anything, "jobs-ns", "s3-backup-x-abc", "job", int64(20)).
+			k8s.On("GetPodLogs", mock.Anything, "jobs-ns", "s3-backup-x-abc", "job", int64(20)).
 				Return("connection refused", nil)
 
 			st, err := runner.State(ctx, "jobs-ns", "s3-backup-x")
 			Expect(err).NotTo(HaveOccurred())
-			Expect(st.Phase).To(Equal(client.JobFailed))
+			Expect(st.Phase).To(Equal(kube.JobFailed))
 			Expect(st.Reason).To(Equal("BackoffLimitExceeded: connection refused"))
 		})
 
 		It("takes the logs of the newest attempt, not the last pod in name order", func() {
-			kube.On("GetJob", mock.Anything, "jobs-ns", "s3-backup-x").Return(jobWithStatus(batchv1.JobStatus{
+			k8s.On("GetJob", mock.Anything, "jobs-ns", "s3-backup-x").Return(jobWithStatus(batchv1.JobStatus{
 				Conditions: []batchv1.JobCondition{{
 					Type: batchv1.JobFailed, Status: corev1.ConditionTrue, Message: "BackoffLimitExceeded",
 				}},
 			}), nil)
-			kube.On("ListPods", mock.Anything, "jobs-ns", "job-name=s3-backup-x").Return([]corev1.Pod{
+			k8s.On("ListPods", mock.Anything, "jobs-ns", "job-name=s3-backup-x").Return([]corev1.Pod{
 				pod("s3-backup-x-aaa", 3*time.Minute),
 				pod("s3-backup-x-zzz", 1*time.Minute),
 			}, nil)
 
-			kube.On("GetPodLogs", mock.Anything, "jobs-ns", "s3-backup-x-aaa", "job", int64(20)).
+			k8s.On("GetPodLogs", mock.Anything, "jobs-ns", "s3-backup-x-aaa", "job", int64(20)).
 				Return("last attempt: bad credentials", nil)
 
 			st, err := runner.State(ctx, "jobs-ns", "s3-backup-x")
@@ -252,18 +252,18 @@ var _ = Describe("JobRunner", func() {
 		})
 
 		It("falls back to an earlier attempt when the newest pod has no logs", func() {
-			kube.On("GetJob", mock.Anything, "jobs-ns", "s3-backup-x").Return(jobWithStatus(batchv1.JobStatus{
+			k8s.On("GetJob", mock.Anything, "jobs-ns", "s3-backup-x").Return(jobWithStatus(batchv1.JobStatus{
 				Conditions: []batchv1.JobCondition{{
 					Type: batchv1.JobFailed, Status: corev1.ConditionTrue, Message: "BackoffLimitExceeded",
 				}},
 			}), nil)
-			kube.On("ListPods", mock.Anything, "jobs-ns", "job-name=s3-backup-x").Return([]corev1.Pod{
+			k8s.On("ListPods", mock.Anything, "jobs-ns", "job-name=s3-backup-x").Return([]corev1.Pod{
 				pod("s3-backup-x-old", 1*time.Minute),
 				pod("s3-backup-x-new", 3*time.Minute),
 			}, nil)
-			kube.On("GetPodLogs", mock.Anything, "jobs-ns", "s3-backup-x-new", "job", int64(20)).
+			k8s.On("GetPodLogs", mock.Anything, "jobs-ns", "s3-backup-x-new", "job", int64(20)).
 				Return("", errors.New("container job is waiting to start: ImagePullBackOff"))
-			kube.On("GetPodLogs", mock.Anything, "jobs-ns", "s3-backup-x-old", "job", int64(20)).
+			k8s.On("GetPodLogs", mock.Anything, "jobs-ns", "s3-backup-x-old", "job", int64(20)).
 				Return("connection refused", nil)
 
 			st, err := runner.State(ctx, "jobs-ns", "s3-backup-x")
@@ -272,11 +272,11 @@ var _ = Describe("JobRunner", func() {
 		})
 
 		It("reports a missing job as not found", func() {
-			kube.On("GetJob", mock.Anything, "jobs-ns", "s3-backup-x").Return(nil, client.ErrResourceNotFound)
+			k8s.On("GetJob", mock.Anything, "jobs-ns", "s3-backup-x").Return(nil, client.ErrResourceNotFound)
 
 			st, err := runner.State(ctx, "jobs-ns", "s3-backup-x")
 			Expect(err).NotTo(HaveOccurred())
-			Expect(st.Phase).To(Equal(client.JobNotFound))
+			Expect(st.Phase).To(Equal(kube.JobNotFound))
 		})
 	})
 
@@ -284,10 +284,10 @@ var _ = Describe("JobRunner", func() {
 		It("deletes the job and its secret", func() {
 			var deletedJob bool
 			var deletedSecret string
-			kube.On("Delete", mock.Anything, mock.MatchedBy(func(r model.ResourceRef) bool {
-				return r.APIResource == model.JobAPI
+			k8s.On("Delete", mock.Anything, mock.MatchedBy(func(r kube.ResourceRef) bool {
+				return r.APIResource == kube.JobAPI
 			})).Run(func(mock.Arguments) { deletedJob = true }).Return(nil)
-			kube.On("DeleteSecret", mock.Anything, "jobs-ns", mock.Anything).
+			k8s.On("DeleteSecret", mock.Anything, "jobs-ns", mock.Anything).
 				Run(func(a mock.Arguments) { deletedSecret = a.Get(2).(string) }).Return(nil)
 
 			Expect(runner.Delete(ctx, "jobs-ns", "s3-backup-x")).To(Succeed())
@@ -296,8 +296,8 @@ var _ = Describe("JobRunner", func() {
 		})
 
 		It("tolerates a job and secret that do not exist", func() {
-			kube.On("Delete", mock.Anything, mock.Anything).Return(client.ErrResourceNotFound)
-			kube.On("DeleteSecret", mock.Anything, mock.Anything, mock.Anything).Return(client.ErrResourceNotFound)
+			k8s.On("Delete", mock.Anything, mock.Anything).Return(client.ErrResourceNotFound)
+			k8s.On("DeleteSecret", mock.Anything, mock.Anything, mock.Anything).Return(client.ErrResourceNotFound)
 
 			Expect(runner.Delete(ctx, "jobs-ns", "s3-backup-x")).To(Succeed())
 		})
@@ -306,16 +306,16 @@ var _ = Describe("JobRunner", func() {
 	Describe("Replace", func() {
 		It("deletes the existing job before dispatching a fresh one", func() {
 			calls := []string{}
-			kube.On("Delete", mock.Anything, mock.Anything).
+			k8s.On("Delete", mock.Anything, mock.Anything).
 				Run(func(mock.Arguments) { calls = append(calls, "delete-job") }).Return(nil)
-			kube.On("DeleteSecret", mock.Anything, mock.Anything, mock.Anything).
+			k8s.On("DeleteSecret", mock.Anything, mock.Anything, mock.Anything).
 				Run(func(mock.Arguments) { calls = append(calls, "delete-secret") }).Return(nil)
-			kube.On("CreateSecret", mock.Anything, mock.Anything, mock.Anything).
+			k8s.On("CreateSecret", mock.Anything, mock.Anything, mock.Anything).
 				Run(func(mock.Arguments) { calls = append(calls, "create-secret") }).Return(&corev1.Secret{}, nil)
 			created := toUnstructured(&batchv1.Job{ObjectMeta: metav1.ObjectMeta{Name: spec.Name}})
-			kube.On("Create", mock.Anything, model.JobAPI, mock.Anything, mock.Anything).
+			k8s.On("Create", mock.Anything, kube.JobAPI, mock.Anything, mock.Anything).
 				Run(func(mock.Arguments) { calls = append(calls, "create-job") }).Return(created, nil)
-			kube.On("Patch", mock.Anything, mock.Anything, mock.Anything).Return(nil)
+			k8s.On("Patch", mock.Anything, mock.Anything, mock.Anything).Return(nil)
 
 			Expect(runner.Replace(ctx, "jobs-ns", spec)).To(Succeed())
 			Expect(calls).To(Equal([]string{"delete-job", "delete-secret", "create-secret", "create-job"}))
