@@ -17,7 +17,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 
 	"github.com/codesphere-cloud/managed-services-lib/client"
-	"github.com/codesphere-cloud/managed-services-lib/model"
+	"github.com/codesphere-cloud/managed-services-lib/kube"
 	"github.com/codesphere-cloud/managed-services-lib/provider"
 )
 
@@ -49,7 +49,7 @@ func Literal(v string) SecretValue { return SecretValue{literal: &v} }
 
 func FromVHSM(appSecretPath string) SecretValue { return SecretValue{vhsmPath: appSecretPath} }
 
-func (t Target) ApplySecrets(ctx context.Context, k client.KubernetesClient, s Secrets) error {
+func (t Target) ApplySecrets(ctx context.Context, k kube.KubernetesClient, s Secrets) error {
 	objs, err := t.externalSecrets(s)
 	if err != nil {
 		return fmt.Errorf("%w: %w", provider.ErrInvalidArgument, err)
@@ -59,7 +59,7 @@ func (t Target) ApplySecrets(ctx context.Context, k client.KubernetesClient, s S
 		if err != nil {
 			return err
 		}
-		_, err = k.Create(ctx, model.ExternalSecretAPI, s.Namespace, &unstructured.Unstructured{Object: u})
+		_, err = k.Create(ctx, kube.ExternalSecretAPI, s.Namespace, &unstructured.Unstructured{Object: u})
 		if err != nil && !errors.Is(err, client.ErrResourceConflict) {
 			return fmt.Errorf("creating ExternalSecret %s: %w", o.Name, err)
 		}
@@ -68,12 +68,12 @@ func (t Target) ApplySecrets(ctx context.Context, k client.KubernetesClient, s S
 }
 
 // Services created before ESO run a secret syncer with these objects.
-var legacySyncerAPIs = []model.APIResource{model.DeploymentAPI, model.RoleBindingAPI, model.RoleAPI, model.ServiceAccountAPI}
+var legacySyncerAPIs = []kube.APIResource{kube.DeploymentAPI, kube.RoleBindingAPI, kube.RoleAPI, kube.ServiceAccountAPI}
 
-func DeleteSecrets(ctx context.Context, k client.KubernetesClient, namespace, legacySyncer string, secretNames ...string) error {
+func DeleteSecrets(ctx context.Context, k kube.KubernetesClient, namespace, legacySyncer string, secretNames ...string) error {
 	var errs []error
-	del := func(api model.APIResource, name string) {
-		err := k.Delete(ctx, model.ResourceRef{APIResource: api, Name: name, Namespace: namespace})
+	del := func(api kube.APIResource, name string) {
+		err := k.Delete(ctx, kube.ResourceRef{APIResource: api, Name: name, Namespace: namespace})
 		if err != nil && !errors.Is(err, client.ErrResourceNotFound) {
 			errs = append(errs, fmt.Errorf("deleting %s %s: %w", api.Plural, name, err))
 		}
@@ -83,8 +83,8 @@ func DeleteSecrets(ctx context.Context, k client.KubernetesClient, namespace, le
 		del(api, legacySyncer)
 	}
 	for _, secret := range secretNames {
-		del(model.ExternalSecretAPI, secret)
-		del(model.SecretAPI, secret)
+		del(kube.ExternalSecretAPI, secret)
+		del(kube.SecretAPI, secret)
 	}
 	return errors.Join(errs...)
 }
@@ -143,7 +143,7 @@ func (t Target) externalSecrets(s Secrets) ([]*externalSecret, error) {
 		return nil, errors.New("secrets need at least one Secret")
 	}
 	// The store reads from the root namespace, so every key names the team's namespace.
-	vhsmNamespace := provider.NamespaceForTeam(s.TeamID)
+	vhsmNamespace := kube.NamespaceForTeam(s.TeamID)
 	objs := make([]*externalSecret, 0, len(s.Secrets))
 	for _, secret := range s.Secrets {
 		template := make(map[string]string, len(secret.Data))

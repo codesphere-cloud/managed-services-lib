@@ -14,9 +14,9 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
 	"github.com/codesphere-cloud/managed-services-lib/client"
-	"github.com/codesphere-cloud/managed-services-lib/client/mocks"
 	"github.com/codesphere-cloud/managed-services-lib/coco"
-	"github.com/codesphere-cloud/managed-services-lib/model"
+	"github.com/codesphere-cloud/managed-services-lib/kube"
+	"github.com/codesphere-cloud/managed-services-lib/kube/mocks"
 	"github.com/codesphere-cloud/managed-services-lib/provider"
 )
 
@@ -25,7 +25,7 @@ const workloadID = "00000000-0000-4000-8000-000000000001"
 var _ = Describe("ApplySecrets", func() {
 	var (
 		ctx     context.Context
-		kube    *mocks.MockKubernetesClient
+		k8s     *mocks.MockKubernetesClient
 		target  coco.Target
 		secrets coco.Secrets
 		created map[string]string
@@ -33,7 +33,7 @@ var _ = Describe("ApplySecrets", func() {
 
 	BeforeEach(func() {
 		ctx = context.Background()
-		kube = mocks.NewMockKubernetesClient(GinkgoT())
+		k8s = mocks.NewMockKubernetesClient(GinkgoT())
 		created = map[string]string{}
 		target = coco.Target{VHSMURL: "https://vhsm.example.com", StorageClass: "confidential", ClusterSecretStore: "vhsm-default"}
 		secrets = coco.Secrets{
@@ -60,8 +60,8 @@ var _ = Describe("ApplySecrets", func() {
 	})
 
 	recordCreates := func(existing string) {
-		kube.EXPECT().Create(ctx, model.ExternalSecretAPI, "ms-ns", mock.Anything).RunAndReturn(
-			func(_ context.Context, _ model.APIResource, _ string, u *unstructured.Unstructured) (*unstructured.Unstructured, error) {
+		k8s.EXPECT().Create(ctx, kube.ExternalSecretAPI, "ms-ns", mock.Anything).RunAndReturn(
+			func(_ context.Context, _ kube.APIResource, _ string, u *unstructured.Unstructured) (*unstructured.Unstructured, error) {
 				if u.GetName() == existing {
 					return nil, client.ErrResourceConflict
 				}
@@ -75,7 +75,7 @@ var _ = Describe("ApplySecrets", func() {
 	It("creates an ExternalSecret per Secret, reading through the vHSM's store", func() {
 		recordCreates("")
 
-		Expect(target.ApplySecrets(ctx, kube, secrets)).To(Succeed())
+		Expect(target.ApplySecrets(ctx, k8s, secrets)).To(Succeed())
 		Expect(created).To(HaveLen(2))
 		Expect(created["svc-1-user"]).To(MatchJSON(`{
 			"apiVersion": "external-secrets.io/v1",
@@ -120,14 +120,14 @@ var _ = Describe("ApplySecrets", func() {
 		recordCreates("")
 		secrets.Secrets[1].Labels = map[string]string{"managed-services.codesphere.com/id": "other"}
 
-		Expect(target.ApplySecrets(ctx, kube, secrets)).To(Succeed())
+		Expect(target.ApplySecrets(ctx, k8s, secrets)).To(Succeed())
 		Expect(created["svc-1-admin"]).To(ContainSubstring(`"metadata":{"labels":{"managed-services.codesphere.com/id":"other"}}`))
 	})
 
 	It("keeps what already exists, so a retry creates the rest", func() {
 		recordCreates("svc-1-user")
 
-		Expect(target.ApplySecrets(ctx, kube, secrets)).To(Succeed())
+		Expect(target.ApplySecrets(ctx, k8s, secrets)).To(Succeed())
 		Expect(created).To(HaveKey("svc-1-admin"))
 	})
 
@@ -135,7 +135,7 @@ var _ = Describe("ApplySecrets", func() {
 		func(change func(*coco.Target, *coco.Secrets)) {
 			change(&target, &secrets)
 
-			Expect(target.ApplySecrets(ctx, kube, secrets)).To(MatchError(provider.ErrInvalidArgument))
+			Expect(target.ApplySecrets(ctx, k8s, secrets)).To(MatchError(provider.ErrInvalidArgument))
 		},
 		Entry("workload ID", func(_ *coco.Target, s *coco.Secrets) { s.WorkloadID = "" }),
 		Entry("store", func(t *coco.Target, _ *coco.Secrets) { t.ClusterSecretStore = "" }),
@@ -156,18 +156,18 @@ var _ = Describe("ApplySecrets", func() {
 var _ = Describe("DeleteSecrets", func() {
 	var (
 		ctx     context.Context
-		kube    *mocks.MockKubernetesClient
+		k8s     *mocks.MockKubernetesClient
 		deleted []string
 	)
 
 	BeforeEach(func() {
 		ctx = context.Background()
-		kube = mocks.NewMockKubernetesClient(GinkgoT())
+		k8s = mocks.NewMockKubernetesClient(GinkgoT())
 		deleted = nil
 	})
 
 	expectDeletes := func(err error) {
-		kube.EXPECT().Delete(ctx, mock.Anything).RunAndReturn(func(_ context.Context, ref model.ResourceRef) error {
+		k8s.EXPECT().Delete(ctx, mock.Anything).RunAndReturn(func(_ context.Context, ref kube.ResourceRef) error {
 			Expect(ref.Namespace).To(Equal("ms-ns"))
 			deleted = append(deleted, ref.Plural+" "+ref.Name)
 			return err
@@ -177,7 +177,7 @@ var _ = Describe("DeleteSecrets", func() {
 	It("stops whatever fills the Secrets, including a legacy syncer, before deleting them", func() {
 		expectDeletes(nil)
 
-		Expect(coco.DeleteSecrets(ctx, kube, "ms-ns", "secret-sync-svc-1", "svc-1-user")).To(Succeed())
+		Expect(coco.DeleteSecrets(ctx, k8s, "ms-ns", "secret-sync-svc-1", "svc-1-user")).To(Succeed())
 		Expect(deleted).To(Equal([]string{
 			"deployments secret-sync-svc-1",
 			"rolebindings secret-sync-svc-1",
@@ -191,6 +191,6 @@ var _ = Describe("DeleteSecrets", func() {
 	It("skips what is already gone", func() {
 		expectDeletes(client.ErrResourceNotFound)
 
-		Expect(coco.DeleteSecrets(ctx, kube, "ms-ns", "secret-sync-svc-1", "svc-1-user")).To(Succeed())
+		Expect(coco.DeleteSecrets(ctx, k8s, "ms-ns", "secret-sync-svc-1", "svc-1-user")).To(Succeed())
 	})
 })
