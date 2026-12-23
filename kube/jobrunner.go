@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"sort"
+	"strings"
 	"time"
 
 	batchv1 "k8s.io/api/batch/v1"
@@ -129,6 +130,8 @@ func NewJobRunner(kube ctrlclient.Client, pods corev1client.PodsGetter) JobRunne
 // template cannot change. When spec.Secrets is non-empty, Run then server-side
 // applies the credentials Secret, owned by the Job so it is deleted with it,
 // and current even on a re-dispatch. The pod waits for the Secret to exist.
+// If an unfinished Job needs a key that spec.Secrets lacks, Run fails and leaves
+// the Secret as it is; use Replace to change a Job's keys.
 // The client needs a field owner for the apply, as ctrlclient.Options.FieldOwner
 // sets.
 func (r JobRunner) Run(ctx context.Context, namespace string, spec JobSpec) error {
@@ -142,6 +145,9 @@ func (r JobRunner) Run(ctx context.Context, namespace string, spec JobSpec) erro
 	}
 	if len(spec.Secrets) == 0 {
 		return nil
+	}
+	if missing := missingSecretKeys(job, spec.Secrets); len(missing) > 0 {
+		return fmt.Errorf("job %s already exists and needs secret keys missing from the spec: %s", spec.Name, strings.Join(missing, ", "))
 	}
 	if err := r.kube.Apply(ctx, buildJobSecret(spec, job), ctrlclient.ForceOwnership); err != nil {
 		return fmt.Errorf("applying credentials secret for job %s: %w", spec.Name, err)
@@ -295,6 +301,30 @@ func buildJob(spec JobSpec, namespace string) *batchv1.Job {
 	return job
 }
 
+// missingSecretKeys returns the keys of the Job's own Secret that its pods need
+// but secrets lacks. A finished Job starts no more pods, so it needs none.
+func missingSecretKeys(job *batchv1.Job, secrets map[string]string) []string {
+	if jobConditionTrue(job, batchv1.JobComplete) || jobConditionTrue(job, batchv1.JobFailed) {
+		return nil
+	}
+	var missing []string
+	for _, c := range job.Spec.Template.Spec.Containers {
+		for _, e := range c.Env {
+			if e.ValueFrom == nil || e.ValueFrom.SecretKeyRef == nil {
+				continue
+			}
+			ref := e.ValueFrom.SecretKeyRef
+			if ref.Name != job.Name || (ref.Optional != nil && *ref.Optional) {
+				continue
+			}
+			if _, ok := secrets[ref.Key]; !ok {
+				missing = append(missing, ref.Key)
+			}
+		}
+	}
+	return missing
+}
+
 func buildJobSecret(spec JobSpec, job *batchv1.Job) *corev1ac.SecretApplyConfiguration {
 	data := make(map[string][]byte, len(spec.Secrets))
 	for k, v := range spec.Secrets {
@@ -306,8 +336,7 @@ func buildJobSecret(spec JobSpec, job *batchv1.Job) *corev1ac.SecretApplyConfigu
 			WithAPIVersion(batchv1.SchemeGroupVersion.String()).
 			WithKind("Job").
 			WithName(job.Name).
-			WithUID(job.UID).
-			WithBlockOwnerDeletion(true)).
+			WithUID(job.UID)).
 		WithType(corev1.SecretTypeOpaque).
 		WithData(data)
 }

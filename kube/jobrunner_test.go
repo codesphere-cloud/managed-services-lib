@@ -191,6 +191,8 @@ var _ = Describe("JobRunner", func() {
 			Expect(owners[0].Kind).To(Equal("Job"))
 			Expect(owners[0].Name).To(Equal("s3-backup-x"))
 			Expect(string(owners[0].UID)).To(Equal(jobUID))
+			// Setting it can require extra permissions on the Job.
+			Expect(owners[0].BlockOwnerDeletion).To(BeNil())
 		})
 
 		It("leaves an existing job alone and brings its secret up to date", func() {
@@ -207,6 +209,37 @@ var _ = Describe("JobRunner", func() {
 			secret := getSecret()
 			Expect(secret.Data).To(HaveKeyWithValue("STORE_SECRET_KEY", []byte("sk")))
 			Expect(secret.OwnerReferences).To(ConsistOf(HaveField("UID", BeEquivalentTo(jobUID))))
+		})
+
+		Context("when a re-dispatch changes the secret keys", func() {
+			BeforeEach(func() {
+				spec.Secrets = map[string]string{"STORE_SECRET_KEY": "sk", "OLD_KEY": "old"}
+				Expect(runner.Run(ctx, "jobs-ns", spec)).To(Succeed())
+			})
+
+			It("rejects a removed key and keeps the secret", func() {
+				spec.Secrets = map[string]string{"STORE_SECRET_KEY": "new"}
+
+				Expect(runner.Run(ctx, "jobs-ns", spec)).To(MatchError(ContainSubstring("OLD_KEY")))
+				Expect(getSecret().Data).To(Equal(map[string][]byte{
+					"STORE_SECRET_KEY": []byte("sk"), "OLD_KEY": []byte("old"),
+				}))
+			})
+
+			It("accepts an added key", func() {
+				spec.Secrets["NEW_KEY"] = "new"
+
+				Expect(runner.Run(ctx, "jobs-ns", spec)).To(Succeed())
+			})
+
+			It("accepts a removed key once the job is finished", func() {
+				job := getJob()
+				job.Status = failedJob().Status
+				Expect(k8s.Status().Update(ctx, job)).To(Succeed())
+				delete(spec.Secrets, "OLD_KEY")
+
+				Expect(runner.Run(ctx, "jobs-ns", spec)).To(Succeed())
+			})
 		})
 
 		It("creates no secret when the spec has none", func() {
