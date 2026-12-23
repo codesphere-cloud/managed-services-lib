@@ -70,8 +70,7 @@ type JobState struct {
 }
 
 // JobSpec describes a one-shot Job to dispatch. Name is both the Job (and
-// credentials Secret) name and the idempotency key: re-dispatching while a Job
-// of the same name exists is a no-op rather than a duplicate.
+// credentials Secret) name and the idempotency key: see JobRunner.Run.
 type JobSpec struct {
 	// Name is the Job/Secret name and idempotency key.
 	Name string
@@ -138,6 +137,9 @@ func (r JobRunner) Run(ctx context.Context, namespace string, spec JobSpec) erro
 	job := buildJob(spec, namespace)
 	err := r.kube.Create(ctx, job)
 	if apierrors.IsAlreadyExists(err) {
+		if len(spec.Secrets) == 0 {
+			return nil
+		}
 		err = r.kube.Get(ctx, ctrlclient.ObjectKeyFromObject(job), job)
 	}
 	if err != nil {
@@ -206,8 +208,8 @@ func (r JobRunner) Delete(ctx context.Context, namespace, name string) error {
 
 // Replace deletes any existing Job of the same name and dispatches a fresh one.
 // It is the retry path: a failed Job must be removed before it can be re-run,
-// because Run is a no-op while a Job of the same name exists. If the previous
-// Job is still terminating the re-dispatch no-ops; call again on the next poll.
+// because Run leaves an existing Job as it is. If the previous Job is still
+// terminating, no new one is created; call again on the next poll.
 func (r JobRunner) Replace(ctx context.Context, namespace string, spec JobSpec) error {
 	if err := r.Delete(ctx, namespace, spec.Name); err != nil {
 		return err

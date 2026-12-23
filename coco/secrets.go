@@ -14,7 +14,6 @@ import (
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -63,8 +62,7 @@ func (t Target) ApplySecrets(ctx context.Context, k ctrlclient.Client, s Secrets
 		if err != nil {
 			return err
 		}
-		err = k.Create(ctx, &unstructured.Unstructured{Object: u})
-		if err != nil && !apierrors.IsAlreadyExists(err) {
+		if err := k.Create(ctx, &unstructured.Unstructured{Object: u}); ctrlclient.IgnoreAlreadyExists(err) != nil {
 			return fmt.Errorf("creating ExternalSecret %s: %w", o.Name, err)
 		}
 	}

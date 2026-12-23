@@ -5,7 +5,6 @@ package kube_test
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -111,7 +110,7 @@ var _ = Describe("JobRunner", func() {
 				return c.Delete(ctx, obj, opts...)
 			},
 			Apply: func(ctx context.Context, c ctrlclient.WithWatch, obj runtime.ApplyConfiguration, opts ...ctrlclient.ApplyOption) error {
-				calls = append(calls, "apply "+applyKind(obj))
+				calls = append(calls, "apply "+strings.ToLower(*obj.(interface{ GetKind() *string }).GetKind()))
 				return c.Apply(ctx, obj, opts...)
 			},
 		}).Build(), "ms-test")
@@ -242,6 +241,14 @@ var _ = Describe("JobRunner", func() {
 			})
 		})
 
+		It("leaves an existing job without secrets alone", func() {
+			build(jobWithStatus(batchv1.JobStatus{Active: 1}))
+			spec.Secrets = nil
+
+			Expect(runner.Run(ctx, "jobs-ns", spec)).To(Succeed())
+			Expect(calls).To(Equal([]string{"create job"}))
+		})
+
 		It("creates no secret when the spec has none", func() {
 			spec.Secrets = nil
 
@@ -349,14 +356,6 @@ var _ = Describe("JobRunner", func() {
 		})
 	})
 })
-
-func applyKind(obj runtime.ApplyConfiguration) string {
-	data, err := json.Marshal(obj)
-	Expect(err).NotTo(HaveOccurred())
-	var meta metav1.TypeMeta
-	Expect(json.Unmarshal(data, &meta)).To(Succeed())
-	return strings.ToLower(meta.Kind)
-}
 
 func kind(c ctrlclient.Client, obj ctrlclient.Object) string {
 	gvk, err := apiutil.GVKForObject(obj, c.Scheme())

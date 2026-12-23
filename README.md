@@ -123,12 +123,13 @@ neither gin nor Kubernetes. Package `api` serves it over HTTP. Packages `api`, `
 and `client` do not depend on Kubernetes. A provider that runs on Kubernetes uses package `kube`
 too, which also holds the label keys and conventions such as `kube.NamespaceForTeam`. The provider
 builds and keeps its own controller-runtime `client.Client` with `kube.NewClient`, choosing its
-field owner and, for typed custom resources, its scheme. The field owner is required: `JobRunner`
+field owner and, for typed custom resources, its scheme, which must include client-go's types too. The field owner is required: `JobRunner`
 writes with server-side apply. The helpers `kube.FindServiceNamespace`, `ListByLabel` and
 `StoredReplicas` take the smallest client interface they need. To change one element of a list in a custom
 resource whose CRD has no list-type markers, where server-side apply and merge patches can only
 replace the whole list, pass a `kube.JSONPatch` to `Patch`; its test ops make the change apply only
-while the fields they name are unchanged. Errors that `HandleError` does not
+while the fields they name are unchanged. A failed test op returns Invalid or Conflict; map both to
+`provider.ErrConflict`. Errors that `HandleError` does not
 know go to the mappers passed to `api.RegisterRoutes`, in order, and answer a generic `500` if
 none maps them. `kube.HTTPError` maps Kubernetes conflicts to `409` and other API errors to `502`;
 map a missing or invalid object yourself where it means something to the caller.

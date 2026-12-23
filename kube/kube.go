@@ -31,7 +31,8 @@ import (
 
 // NewClient builds a controller-runtime client for the cluster that
 // controller-runtime's config.GetConfig finds. opts.FieldOwner is required:
-// JobRunner writes with server-side apply.
+// JobRunner writes with server-side apply. A custom opts.Scheme must include
+// client-go's types too (clientgoscheme.AddToScheme), which JobRunner uses.
 func NewClient(opts ctrlclient.Options) (ctrlclient.Client, error) {
 	if opts.FieldOwner == "" {
 		return nil, errors.New("kube.NewClient: opts.FieldOwner is required")
@@ -219,7 +220,9 @@ type PatchOp struct {
 // JSONPatch is a JSON patch for Client.Patch. Use it to change an element of
 // a list that server-side apply and merge patches can only replace whole, such
 // as a container in a custom resource whose CRD has no list-type markers. Add
-// test ops to apply it only while the fields they name are unchanged.
+// test ops to apply it only while the fields they name are unchanged. The API
+// server answers a failed test op with Invalid or Conflict; map both to
+// provider.ErrConflict, since HTTPError answers Invalid with 502.
 type JSONPatch []PatchOp
 
 var _ ctrlclient.Patch = JSONPatch(nil)
