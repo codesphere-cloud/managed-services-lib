@@ -4,10 +4,16 @@ Copyright (c) Codesphere Inc.
 This project includes code licensed under the following terms:
  
 ----------
-Module: github.com/cenkalti/backoff/v5
-Version: v5.0.3
+Module: github.com/beorn7/perks/quantile
+Version: v1.0.1
 License: MIT
-License URL: https://github.com/cenkalti/backoff/blob/v5.0.3/LICENSE
+License URL: https://github.com/beorn7/perks/blob/v1.0.1/LICENSE
+ 
+----------
+Module: github.com/cenkalti/backoff/v7
+Version: v7.0.3
+License: MIT
+License URL: https://github.com/cenkalti/backoff/blob/v7.0.3/LICENSE
  
 ----------
 Module: github.com/cespare/xxhash/v2
@@ -28,6 +34,12 @@ License: MIT
 License URL: https://github.com/emicklei/go-restful/blob/v3.13.0/LICENSE
  
 ----------
+Module: github.com/evanphx/json-patch/v5
+Version: v5.9.11
+License: BSD-3-Clause
+License URL: https://github.com/evanphx/json-patch/blob/v5.9.11/v5/LICENSE
+ 
+----------
 Module: github.com/felixge/httpsnoop
 Version: v1.1.0
 License: MIT
@@ -41,9 +53,9 @@ License URL: https://github.com/fxamacker/cbor/blob/v2.9.1/LICENSE
  
 ----------
 Module: github.com/gabriel-vasile/mimetype
-Version: v1.4.15
+Version: v1.4.16
 License: MIT
-License URL: https://github.com/gabriel-vasile/mimetype/blob/v1.4.15/LICENSE
+License URL: https://github.com/gabriel-vasile/mimetype/blob/v1.4.16/LICENSE
  
 ----------
 Module: github.com/gin-contrib/sse
@@ -167,9 +179,9 @@ License URL: https://github.com/go-playground/universal-translator/blob/v0.18.2/
  
 ----------
 Module: github.com/go-playground/validator/v10
-Version: v10.30.5
+Version: v10.30.6
 License: MIT
-License URL: https://github.com/go-playground/validator/blob/v10.30.5/LICENSE
+License URL: https://github.com/go-playground/validator/blob/v10.30.6/LICENSE
  
 ----------
 Module: github.com/goccy/go-yaml
@@ -191,9 +203,9 @@ License URL: https://github.com/google/uuid/blob/v1.6.0/LICENSE
  
 ----------
 Module: github.com/grpc-ecosystem/grpc-gateway/v2
-Version: v2.31.0
+Version: v2.34.0
 License: BSD-3-Clause
-License URL: https://github.com/grpc-ecosystem/grpc-gateway/blob/v2.31.0/LICENSE
+License URL: https://github.com/grpc-ecosystem/grpc-gateway/blob/v2.34.0/LICENSE
  
 ----------
 Module: github.com/json-iterator/go
@@ -238,6 +250,36 @@ License: MIT
 License URL: https://github.com/pelletier/go-toml/blob/v2.4.3/LICENSE
  
 ----------
+Module: github.com/pmezard/go-difflib/difflib
+Version: v1.0.1-0.20181226105442-5d4384ee4fb2
+License: BSD-3-Clause
+License URL: https://github.com/pmezard/go-difflib/blob/5d4384ee4fb2/LICENSE
+ 
+----------
+Module: github.com/prometheus/client_golang/prometheus
+Version: v1.24.1
+License: Apache-2.0
+License URL: https://github.com/prometheus/client_golang/blob/v1.24.1/LICENSE
+ 
+----------
+Module: github.com/prometheus/client_model/go
+Version: v0.6.3
+License: Apache-2.0
+License URL: https://github.com/prometheus/client_model/blob/v0.6.3/LICENSE
+ 
+----------
+Module: github.com/prometheus/common
+Version: v0.72.0
+License: Apache-2.0
+License URL: https://github.com/prometheus/common/blob/v0.72.0/LICENSE
+ 
+----------
+Module: github.com/prometheus/procfs
+Version: v0.22.0
+License: Apache-2.0
+License URL: https://github.com/prometheus/procfs/blob/v0.22.0/LICENSE
+ 
+----------
 Module: github.com/quic-go/qpack
 Version: v0.6.0
 License: MIT
@@ -245,9 +287,9 @@ License URL: https://github.com/quic-go/qpack/blob/v0.6.0/LICENSE.md
  
 ----------
 Module: github.com/quic-go/quic-go
-Version: v0.63.0
+Version: v0.66.0
 License: MIT
-License URL: https://github.com/quic-go/quic-go/blob/v0.63.0/LICENSE
+License URL: https://github.com/quic-go/quic-go/blob/v0.66.0/LICENSE
  
 ----------
 Module: github.com/spf13/pflag
@@ -293,165 +335,183 @@ License URL: https://github.com/x448/float16/blob/v0.8.4/LICENSE
  
 ----------
 Module: go.mongodb.org/mongo-driver/v2
-Version: v2.9.1
+Version: v2.10.1
 License: Apache-2.0
-License URL: https://github.com/mongodb/mongo-go-driver/blob/v2.9.1/LICENSE
+License URL: https://github.com/mongodb/mongo-go-driver/blob/v2.10.1/LICENSE
  
 ----------
 Module: go.opentelemetry.io/auto/sdk
-Version: v1.2.1
+Version: v1.2.2
 License: Apache-2.0
-License URL: https://github.com/open-telemetry/opentelemetry-go-instrumentation/blob/sdk/v1.2.1/sdk/LICENSE
+License URL: https://github.com/open-telemetry/opentelemetry-go-instrumentation/blob/sdk/v1.2.2/sdk/LICENSE
  
 ----------
 Module: go.opentelemetry.io/contrib/instrumentation/github.com/gin-gonic/gin/otelgin
-Version: v0.72.0
+Version: v0.73.0
 License: Apache-2.0
-License URL: https://github.com/open-telemetry/opentelemetry-go-contrib/blob/instrumentation/github.com/gin-gonic/gin/otelgin/v0.72.0/instrumentation/github.com/gin-gonic/gin/otelgin/LICENSE
+License URL: https://github.com/open-telemetry/opentelemetry-go-contrib/blob/instrumentation/github.com/gin-gonic/gin/otelgin/v0.73.0/instrumentation/github.com/gin-gonic/gin/otelgin/LICENSE
  
 ----------
 Module: go.opentelemetry.io/contrib/instrumentation/github.com/gin-gonic/gin/otelgin
-Version: v0.72.0
+Version: v0.73.0
 License: BSD-3-Clause
-License URL: https://github.com/open-telemetry/opentelemetry-go-contrib/blob/instrumentation/github.com/gin-gonic/gin/otelgin/v0.72.0/instrumentation/github.com/gin-gonic/gin/otelgin/LICENSE
+License URL: https://github.com/open-telemetry/opentelemetry-go-contrib/blob/instrumentation/github.com/gin-gonic/gin/otelgin/v0.73.0/instrumentation/github.com/gin-gonic/gin/otelgin/LICENSE
  
 ----------
 Module: go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp
-Version: v0.72.0
+Version: v0.73.0
 License: Apache-2.0
-License URL: https://github.com/open-telemetry/opentelemetry-go-contrib/blob/instrumentation/net/http/otelhttp/v0.72.0/instrumentation/net/http/otelhttp/LICENSE
+License URL: https://github.com/open-telemetry/opentelemetry-go-contrib/blob/instrumentation/net/http/otelhttp/v0.73.0/instrumentation/net/http/otelhttp/LICENSE
  
 ----------
 Module: go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp
-Version: v0.72.0
+Version: v0.73.0
 License: BSD-3-Clause
-License URL: https://github.com/open-telemetry/opentelemetry-go-contrib/blob/instrumentation/net/http/otelhttp/v0.72.0/instrumentation/net/http/otelhttp/LICENSE
+License URL: https://github.com/open-telemetry/opentelemetry-go-contrib/blob/instrumentation/net/http/otelhttp/v0.73.0/instrumentation/net/http/otelhttp/LICENSE
  
 ----------
 Module: go.opentelemetry.io/contrib/instrumentation/runtime
-Version: v0.72.0
+Version: v0.73.0
 License: Apache-2.0
-License URL: https://github.com/open-telemetry/opentelemetry-go-contrib/blob/instrumentation/runtime/v0.72.0/instrumentation/runtime/LICENSE
+License URL: https://github.com/open-telemetry/opentelemetry-go-contrib/blob/instrumentation/runtime/v0.73.0/instrumentation/runtime/LICENSE
  
 ----------
 Module: go.opentelemetry.io/contrib/instrumentation/runtime
-Version: v0.72.0
+Version: v0.73.0
 License: BSD-3-Clause
-License URL: https://github.com/open-telemetry/opentelemetry-go-contrib/blob/instrumentation/runtime/v0.72.0/instrumentation/runtime/LICENSE
+License URL: https://github.com/open-telemetry/opentelemetry-go-contrib/blob/instrumentation/runtime/v0.73.0/instrumentation/runtime/LICENSE
  
 ----------
 Module: go.opentelemetry.io/otel
-Version: v1.47.0
+Version: v1.48.0
 License: Apache-2.0
-License URL: https://github.com/open-telemetry/opentelemetry-go/blob/v1.47.0/LICENSE
+License URL: https://github.com/open-telemetry/opentelemetry-go/blob/v1.48.0/LICENSE
  
 ----------
 Module: go.opentelemetry.io/otel
-Version: v1.47.0
+Version: v1.48.0
 License: BSD-3-Clause
-License URL: https://github.com/open-telemetry/opentelemetry-go/blob/v1.47.0/LICENSE
+License URL: https://github.com/open-telemetry/opentelemetry-go/blob/v1.48.0/LICENSE
  
 ----------
 Module: go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetrichttp
-Version: v1.47.0
+Version: v1.48.0
 License: Apache-2.0
-License URL: https://github.com/open-telemetry/opentelemetry-go/blob/exporters/otlp/otlpmetric/otlpmetrichttp/v1.47.0/exporters/otlp/otlpmetric/otlpmetrichttp/LICENSE
+License URL: https://github.com/open-telemetry/opentelemetry-go/blob/exporters/otlp/otlpmetric/otlpmetrichttp/v1.48.0/exporters/otlp/otlpmetric/otlpmetrichttp/LICENSE
  
 ----------
 Module: go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetrichttp
-Version: v1.47.0
+Version: v1.48.0
 License: BSD-3-Clause
-License URL: https://github.com/open-telemetry/opentelemetry-go/blob/exporters/otlp/otlpmetric/otlpmetrichttp/v1.47.0/exporters/otlp/otlpmetric/otlpmetrichttp/LICENSE
+License URL: https://github.com/open-telemetry/opentelemetry-go/blob/exporters/otlp/otlpmetric/otlpmetrichttp/v1.48.0/exporters/otlp/otlpmetric/otlpmetrichttp/LICENSE
  
 ----------
 Module: go.opentelemetry.io/otel/exporters/otlp/otlptrace
-Version: v1.47.0
+Version: v1.48.0
 License: Apache-2.0
-License URL: https://github.com/open-telemetry/opentelemetry-go/blob/exporters/otlp/otlptrace/v1.47.0/exporters/otlp/otlptrace/LICENSE
+License URL: https://github.com/open-telemetry/opentelemetry-go/blob/exporters/otlp/otlptrace/v1.48.0/exporters/otlp/otlptrace/LICENSE
  
 ----------
 Module: go.opentelemetry.io/otel/exporters/otlp/otlptrace
-Version: v1.47.0
+Version: v1.48.0
 License: BSD-3-Clause
-License URL: https://github.com/open-telemetry/opentelemetry-go/blob/exporters/otlp/otlptrace/v1.47.0/exporters/otlp/otlptrace/LICENSE
+License URL: https://github.com/open-telemetry/opentelemetry-go/blob/exporters/otlp/otlptrace/v1.48.0/exporters/otlp/otlptrace/LICENSE
  
 ----------
 Module: go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp
-Version: v1.47.0
+Version: v1.48.0
 License: Apache-2.0
-License URL: https://github.com/open-telemetry/opentelemetry-go/blob/exporters/otlp/otlptrace/otlptracehttp/v1.47.0/exporters/otlp/otlptrace/otlptracehttp/LICENSE
+License URL: https://github.com/open-telemetry/opentelemetry-go/blob/exporters/otlp/otlptrace/otlptracehttp/v1.48.0/exporters/otlp/otlptrace/otlptracehttp/LICENSE
  
 ----------
 Module: go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp
-Version: v1.47.0
+Version: v1.48.0
 License: BSD-3-Clause
-License URL: https://github.com/open-telemetry/opentelemetry-go/blob/exporters/otlp/otlptrace/otlptracehttp/v1.47.0/exporters/otlp/otlptrace/otlptracehttp/LICENSE
+License URL: https://github.com/open-telemetry/opentelemetry-go/blob/exporters/otlp/otlptrace/otlptracehttp/v1.48.0/exporters/otlp/otlptrace/otlptracehttp/LICENSE
  
 ----------
 Module: go.opentelemetry.io/otel/log
-Version: v1.47.0
+Version: v1.48.0
 License: Apache-2.0
-License URL: https://github.com/open-telemetry/opentelemetry-go/blob/log/v1.47.0/log/LICENSE
+License URL: https://github.com/open-telemetry/opentelemetry-go/blob/log/v1.48.0/log/LICENSE
  
 ----------
 Module: go.opentelemetry.io/otel/log
-Version: v1.47.0
+Version: v1.48.0
 License: BSD-3-Clause
-License URL: https://github.com/open-telemetry/opentelemetry-go/blob/log/v1.47.0/log/LICENSE
+License URL: https://github.com/open-telemetry/opentelemetry-go/blob/log/v1.48.0/log/LICENSE
  
 ----------
 Module: go.opentelemetry.io/otel/metric
-Version: v1.47.0
+Version: v1.48.0
 License: Apache-2.0
-License URL: https://github.com/open-telemetry/opentelemetry-go/blob/metric/v1.47.0/metric/LICENSE
+License URL: https://github.com/open-telemetry/opentelemetry-go/blob/metric/v1.48.0/metric/LICENSE
  
 ----------
 Module: go.opentelemetry.io/otel/metric
-Version: v1.47.0
+Version: v1.48.0
 License: BSD-3-Clause
-License URL: https://github.com/open-telemetry/opentelemetry-go/blob/metric/v1.47.0/metric/LICENSE
+License URL: https://github.com/open-telemetry/opentelemetry-go/blob/metric/v1.48.0/metric/LICENSE
+ 
+----------
+Module: go.opentelemetry.io/otel/metric/x
+Version: v0.70.0
+License: Apache-2.0
+License URL: https://github.com/open-telemetry/opentelemetry-go/blob/metric/x/v0.70.0/metric/x/LICENSE
+ 
+----------
+Module: go.opentelemetry.io/otel/metric/x
+Version: v0.70.0
+License: BSD-3-Clause
+License URL: https://github.com/open-telemetry/opentelemetry-go/blob/metric/x/v0.70.0/metric/x/LICENSE
  
 ----------
 Module: go.opentelemetry.io/otel/sdk
-Version: v1.47.0
+Version: v1.48.0
 License: Apache-2.0
-License URL: https://github.com/open-telemetry/opentelemetry-go/blob/sdk/v1.47.0/sdk/LICENSE
+License URL: https://github.com/open-telemetry/opentelemetry-go/blob/sdk/v1.48.0/sdk/LICENSE
  
 ----------
 Module: go.opentelemetry.io/otel/sdk
-Version: v1.47.0
+Version: v1.48.0
 License: BSD-3-Clause
-License URL: https://github.com/open-telemetry/opentelemetry-go/blob/sdk/v1.47.0/sdk/LICENSE
+License URL: https://github.com/open-telemetry/opentelemetry-go/blob/sdk/v1.48.0/sdk/LICENSE
  
 ----------
 Module: go.opentelemetry.io/otel/sdk/metric
-Version: v1.47.0
+Version: v1.48.0
 License: Apache-2.0
-License URL: https://github.com/open-telemetry/opentelemetry-go/blob/sdk/metric/v1.47.0/sdk/metric/LICENSE
+License URL: https://github.com/open-telemetry/opentelemetry-go/blob/sdk/metric/v1.48.0/sdk/metric/LICENSE
  
 ----------
 Module: go.opentelemetry.io/otel/sdk/metric
-Version: v1.47.0
+Version: v1.48.0
 License: BSD-3-Clause
-License URL: https://github.com/open-telemetry/opentelemetry-go/blob/sdk/metric/v1.47.0/sdk/metric/LICENSE
+License URL: https://github.com/open-telemetry/opentelemetry-go/blob/sdk/metric/v1.48.0/sdk/metric/LICENSE
  
 ----------
 Module: go.opentelemetry.io/otel/trace
-Version: v1.47.0
+Version: v1.48.0
 License: Apache-2.0
-License URL: https://github.com/open-telemetry/opentelemetry-go/blob/trace/v1.47.0/trace/LICENSE
+License URL: https://github.com/open-telemetry/opentelemetry-go/blob/trace/v1.48.0/trace/LICENSE
  
 ----------
 Module: go.opentelemetry.io/otel/trace
-Version: v1.47.0
+Version: v1.48.0
 License: BSD-3-Clause
-License URL: https://github.com/open-telemetry/opentelemetry-go/blob/trace/v1.47.0/trace/LICENSE
+License URL: https://github.com/open-telemetry/opentelemetry-go/blob/trace/v1.48.0/trace/LICENSE
  
 ----------
 Module: go.opentelemetry.io/proto/otlp
 Version: v1.11.1
 License: Apache-2.0
 License URL: https://github.com/open-telemetry/opentelemetry-proto-go/blob/otlp/v1.11.1/otlp/LICENSE
+ 
+----------
+Module: go.opentelemetry.io/proto/slim/otlp
+Version: v1.11.1
+License: Apache-2.0
+License URL: https://github.com/open-telemetry/opentelemetry-proto-go/blob/slim/otlp/v1.11.1/slim/otlp/LICENSE
  
 ----------
 Module: go.yaml.in/yaml/v2
@@ -461,9 +521,9 @@ License URL: https://github.com/yaml/go-yaml/blob/v2.4.4/LICENSE
  
 ----------
 Module: go.yaml.in/yaml/v3
-Version: v3.0.5
+Version: v3.0.6
 License: MIT
-License URL: https://github.com/yaml/go-yaml/blob/v3.0.5/LICENSE
+License URL: https://github.com/yaml/go-yaml/blob/v3.0.6/LICENSE
  
 ----------
 Module: golang.org/x/crypto
@@ -509,21 +569,21 @@ License URL: https://cs.opensource.google/go/x/time/+/v0.15.0:LICENSE
  
 ----------
 Module: google.golang.org/genproto/googleapis/api/httpbody
-Version: v0.0.0-20261005182115-fad411399dd8
+Version: v0.0.0-20261202194610-22e8acf14972
 License: Apache-2.0
-License URL: https://github.com/googleapis/go-genproto/blob/fad411399dd8/googleapis/api/LICENSE
+License URL: https://github.com/googleapis/go-genproto/blob/22e8acf14972/googleapis/api/LICENSE
  
 ----------
 Module: google.golang.org/genproto/googleapis/rpc/status
-Version: v0.0.0-20261005182115-fad411399dd8
+Version: v0.0.0-20261202194610-22e8acf14972
 License: Apache-2.0
-License URL: https://github.com/googleapis/go-genproto/blob/fad411399dd8/googleapis/rpc/LICENSE
+License URL: https://github.com/googleapis/go-genproto/blob/22e8acf14972/googleapis/rpc/LICENSE
  
 ----------
 Module: google.golang.org/grpc
-Version: v1.84.0
+Version: v1.85.0
 License: Apache-2.0
-License URL: https://github.com/grpc/grpc-go/blob/v1.84.0/LICENSE
+License URL: https://github.com/grpc/grpc-go/blob/v1.85.0/LICENSE
  
 ----------
 Module: google.golang.org/protobuf
@@ -545,27 +605,27 @@ License URL: https://github.com/go-inf/inf/blob/v0.9.1/LICENSE
  
 ----------
 Module: k8s.io/api
-Version: v0.37.3
+Version: v0.37.4
 License: Apache-2.0
-License URL: https://github.com/kubernetes/api/blob/v0.37.3/LICENSE
+License URL: https://github.com/kubernetes/api/blob/v0.37.4/LICENSE
  
 ----------
 Module: k8s.io/apimachinery/pkg
-Version: v0.37.3
+Version: v0.37.4
 License: Apache-2.0
-License URL: https://github.com/kubernetes/apimachinery/blob/v0.37.3/LICENSE
+License URL: https://github.com/kubernetes/apimachinery/blob/v0.37.4/LICENSE
  
 ----------
 Module: k8s.io/apimachinery/third_party/forked/golang
-Version: v0.37.3
+Version: v0.37.4
 License: BSD-3-Clause
-License URL: https://github.com/kubernetes/apimachinery/blob/v0.37.3/third_party/forked/golang/LICENSE
+License URL: https://github.com/kubernetes/apimachinery/blob/v0.37.4/third_party/forked/golang/LICENSE
  
 ----------
 Module: k8s.io/client-go
-Version: v0.37.3
+Version: v0.37.4
 License: Apache-2.0
-License URL: https://github.com/kubernetes/client-go/blob/v0.37.3/LICENSE
+License URL: https://github.com/kubernetes/client-go/blob/v0.37.4/LICENSE
  
 ----------
 Module: k8s.io/klog/v2
@@ -602,6 +662,12 @@ Module: k8s.io/utils/internal/third_party/forked/golang/net
 Version: v0.0.0-20260626114624-be93311217bd
 License: BSD-3-Clause
 License URL: https://github.com/kubernetes/utils/blob/be93311217bd/internal/third_party/forked/golang/LICENSE
+ 
+----------
+Module: sigs.k8s.io/controller-runtime/pkg
+Version: v0.25.3
+License: Apache-2.0
+License URL: https://github.com/kubernetes-sigs/controller-runtime/blob/v0.25.3/LICENSE
  
 ----------
 Module: sigs.k8s.io/json

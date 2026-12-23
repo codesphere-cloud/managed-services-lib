@@ -11,12 +11,15 @@ import (
 	"slices"
 	"strconv"
 
+	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	rbacv1 "k8s.io/api/rbac/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
 
-	"github.com/codesphere-cloud/managed-services-lib/client"
 	"github.com/codesphere-cloud/managed-services-lib/kube"
 	"github.com/codesphere-cloud/managed-services-lib/provider"
 )
@@ -49,7 +52,7 @@ func Literal(v string) SecretValue { return SecretValue{literal: &v} }
 
 func FromVHSM(appSecretPath string) SecretValue { return SecretValue{vhsmPath: appSecretPath} }
 
-func (t Target) ApplySecrets(ctx context.Context, k kube.KubernetesClient, s Secrets) error {
+func (t Target) ApplySecrets(ctx context.Context, k ctrlclient.Client, s Secrets) error {
 	objs, err := t.externalSecrets(s)
 	if err != nil {
 		return fmt.Errorf("%w: %w", provider.ErrInvalidArgument, err)
@@ -59,32 +62,39 @@ func (t Target) ApplySecrets(ctx context.Context, k kube.KubernetesClient, s Sec
 		if err != nil {
 			return err
 		}
-		_, err = k.Create(ctx, kube.ExternalSecretAPI, s.Namespace, &unstructured.Unstructured{Object: u})
-		if err != nil && !errors.Is(err, client.ErrResourceConflict) {
+		if err := k.Create(ctx, &unstructured.Unstructured{Object: u}); ctrlclient.IgnoreAlreadyExists(err) != nil {
 			return fmt.Errorf("creating ExternalSecret %s: %w", o.Name, err)
 		}
 	}
 	return nil
 }
 
-// Services created before ESO run a secret syncer with these objects.
-var legacySyncerAPIs = []kube.APIResource{kube.DeploymentAPI, kube.RoleBindingAPI, kube.RoleAPI, kube.ServiceAccountAPI}
+var externalSecretGVK = schema.GroupVersionKind{Group: "external-secrets.io", Version: "v1", Kind: "ExternalSecret"}
 
-func DeleteSecrets(ctx context.Context, k kube.KubernetesClient, namespace, legacySyncer string, secretNames ...string) error {
+// Services created before ESO run a secret syncer with these objects.
+var legacySyncerGVKs = []schema.GroupVersionKind{
+	appsv1.SchemeGroupVersion.WithKind("Deployment"),
+	rbacv1.SchemeGroupVersion.WithKind("RoleBinding"),
+	rbacv1.SchemeGroupVersion.WithKind("Role"),
+	corev1.SchemeGroupVersion.WithKind("ServiceAccount"),
+}
+
+func DeleteSecrets(ctx context.Context, k ctrlclient.Client, namespace, legacySyncer string, secretNames ...string) error {
 	var errs []error
-	del := func(api kube.APIResource, name string) {
-		err := k.Delete(ctx, kube.ResourceRef{APIResource: api, Name: name, Namespace: namespace})
-		if err != nil && !errors.Is(err, client.ErrResourceNotFound) {
-			errs = append(errs, fmt.Errorf("deleting %s %s: %w", api.Plural, name, err))
+	del := func(gvk schema.GroupVersionKind, name string) {
+		obj := &metav1.PartialObjectMetadata{ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: name}}
+		obj.SetGroupVersionKind(gvk)
+		if err := k.Delete(ctx, obj); ctrlclient.IgnoreNotFound(err) != nil {
+			errs = append(errs, fmt.Errorf("deleting %s %s: %w", gvk.Kind, name, err))
 		}
 	}
 	// Whatever fills a Secret writes it again, so it goes first.
-	for _, api := range legacySyncerAPIs {
-		del(api, legacySyncer)
+	for _, gvk := range legacySyncerGVKs {
+		del(gvk, legacySyncer)
 	}
 	for _, secret := range secretNames {
-		del(kube.ExternalSecretAPI, secret)
-		del(kube.SecretAPI, secret)
+		del(externalSecretGVK, secret)
+		del(corev1.SchemeGroupVersion.WithKind("Secret"), secret)
 	}
 	return errors.Join(errs...)
 }
@@ -170,7 +180,7 @@ func (t Target) externalSecrets(s Secrets) ([]*externalSecret, error) {
 			return nil, fmt.Errorf("secret %s needs a value from the vHSM", secret.Name)
 		}
 		objs = append(objs, &externalSecret{
-			TypeMeta:   metav1.TypeMeta{APIVersion: "external-secrets.io/v1", Kind: "ExternalSecret"},
+			TypeMeta:   metav1.TypeMeta{APIVersion: externalSecretGVK.GroupVersion().String(), Kind: externalSecretGVK.Kind},
 			ObjectMeta: metav1.ObjectMeta{Name: secret.Name, Namespace: s.Namespace, Labels: s.Labels},
 			Spec: externalSecretSpec{
 				RefreshInterval: refreshInterval,
