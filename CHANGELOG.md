@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.23.0](https://github.com/codesphere-cloud/managed-services-lib/compare/v0.22.0...v0.23.0) (2026-12-28)
+
+
+### Features
+
+* add DeleteIfExists and PatchUnchanged, and fix lost errors and warnings ([#98](https://github.com/codesphere-cloud/managed-services-lib/issues/98)) ([1482fc9](https://github.com/codesphere-cloud/managed-services-lib/commit/1482fc9200e802dd1471d4a91fac670f157e0a43))
+
 ## [0.22.0](https://github.com/codesphere-cloud/managed-services-lib/compare/v0.21.0...v0.22.0) (2026-12-23)
 
 
