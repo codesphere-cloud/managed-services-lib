@@ -103,11 +103,7 @@ func registerCRUDRoutes[PlanParams, Config, Secrets, Details, UpdateParams any](
 
 		// Detail mode - return status for specified IDs
 		// Services that don't exist are simply omitted from the result
-		modelIDs := make([]model.ServiceID, len(ids))
-		for i, id := range ids {
-			modelIDs[i] = model.ServiceID(id)
-		}
-		status, err := p.GetStatus(c.Request.Context(), modelIDs)
+		status, err := p.GetStatus(c.Request.Context(), ids)
 		if err != nil {
 			fail(c, err)
 			return
@@ -161,7 +157,7 @@ func registerCRUDRoutes[PlanParams, Config, Secrets, Details, UpdateParams any](
 			return
 		}
 
-		id := model.ServiceID(c.Param("id"))
+		id := c.Param("id")
 		if fields.ID != id {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "id in body must match path"})
 			return
@@ -189,7 +185,7 @@ func registerCRUDRoutes[PlanParams, Config, Secrets, Details, UpdateParams any](
 
 	// DELETE /:id - Delete a service
 	group.DELETE("/:id", func(c *gin.Context) {
-		id := model.ServiceID(c.Param("id"))
+		id := c.Param("id")
 		if err := p.Delete(c.Request.Context(), id); err != nil {
 			fail(c, err)
 			return
@@ -249,7 +245,7 @@ func registerBackupRoutes(group *gin.RouterGroup, b provider.Backups, fail func(
 func registerMaintenanceRoutes(group *gin.RouterGroup, m provider.Maintenance, fail func(*gin.Context, error)) {
 	// POST /:id/maintenance - Apply the pending maintenance
 	group.POST("/:id/maintenance", func(c *gin.Context) {
-		if err := m.ApplyMaintenance(c.Request.Context(), model.ServiceID(c.Param("id"))); err != nil {
+		if err := m.ApplyMaintenance(c.Request.Context(), c.Param("id")); err != nil {
 			fail(c, err)
 			return
 		}
@@ -271,7 +267,7 @@ func parseBackup(c *gin.Context) (provider.BackupRequest, error) {
 
 	return provider.BackupRequest{
 		ServiceInfoBackup: serviceInfo,
-		BackupID:          model.BackupId(c.Param("id")),
+		BackupID:          c.Param("id"),
 		Config:            body.Config,
 		Secrets:           body.Secrets,
 		RetentionDays:     body.RetentionDays,

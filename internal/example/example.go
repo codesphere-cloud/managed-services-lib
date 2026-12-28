@@ -101,15 +101,15 @@ func Routes(p *Provider) map[string]func(*gin.RouterGroup) {
 
 func (p *Provider) Create(ctx context.Context, req provider.CreateRequest[Plan, Config, Secrets]) error {
 	labels := map[string]string{
-		kube.ServiceIDLabel: string(req.ID),
+		kube.ServiceIDLabel: req.ID,
 		kube.ProviderLabel:  ProviderType,
 		kube.TeamIDLabel:    strconv.Itoa(req.TeamID),
 	}
 	if req.Name != nil {
 		labels[kube.NameLabel] = kube.SanitizeLabelValue(*req.Name)
 	}
-	selector := map[string]string{kube.ServiceIDLabel: string(req.ID)}
-	return p.k8s.Apply(ctx, appsv1ac.Deployment(string(req.ID), kube.NamespaceForTeam(req.TeamID)).
+	selector := map[string]string{kube.ServiceIDLabel: req.ID}
+	return p.k8s.Apply(ctx, appsv1ac.Deployment(req.ID, kube.NamespaceForTeam(req.TeamID)).
 		WithLabels(labels).
 		WithAnnotations(map[string]string{replicasAnnotation: strconv.Itoa(int(req.Plan.Replicas))}).
 		WithSpec(appsv1ac.DeploymentSpec().
@@ -198,9 +198,9 @@ func (p *Provider) Delete(ctx context.Context, id model.ServiceID) error {
 func (p *Provider) TakeBackup(ctx context.Context, req provider.BackupRequest) error {
 	spec := kube.ServiceJob{
 		Operation: kube.JobOpBackup,
-		MsID:      string(req.MsID),
+		MsID:      req.MsID,
 		MsName:    req.MsName,
-		Key:       string(req.BackupID),
+		Key:       req.BackupID,
 	}.Spec(kube.JobSpec{
 		Image:   BackupImage,
 		Command: []string{"/backup"},
@@ -237,7 +237,7 @@ func (p *Provider) find(ctx context.Context, id model.ServiceID) (*appsv1.Deploy
 		return nil, err
 	}
 	dep := &appsv1.Deployment{}
-	if err := p.k8s.Get(ctx, ctrlclient.ObjectKey{Namespace: ns, Name: string(id)}, dep); err != nil {
+	if err := p.k8s.Get(ctx, ctrlclient.ObjectKey{Namespace: ns, Name: id}, dep); err != nil {
 		return nil, err
 	}
 	return dep, nil

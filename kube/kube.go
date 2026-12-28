@@ -158,7 +158,7 @@ func NamespaceForTeam(teamID int) string {
 func FindServiceNamespace(ctx context.Context, r ctrlclient.Reader, gvk schema.GroupVersionKind, providerType string, id model.ServiceID) (string, error) {
 	list, err := listMetadata(ctx, r, gvk, ctrlclient.MatchingLabels{
 		ProviderLabel:  providerType,
-		ServiceIDLabel: string(id),
+		ServiceIDLabel: id,
 	}, ctrlclient.Limit(1))
 	if err != nil {
 		return "", fmt.Errorf("failed to find service %s: %w", id, err)
@@ -171,7 +171,7 @@ func FindServiceNamespace(ctx context.Context, r ctrlclient.Reader, gvk schema.G
 
 // ListByLabel returns the service IDs of the objects of kind gvk that match
 // labelSelector, across all namespaces.
-func ListByLabel(ctx context.Context, r ctrlclient.Reader, gvk schema.GroupVersionKind, labelSelector string) ([]model.ServiceID, error) {
+func ListByLabel(ctx context.Context, r ctrlclient.Reader, gvk schema.GroupVersionKind, labelSelector string) ([]string, error) {
 	selector, err := labels.Parse(labelSelector)
 	if err != nil {
 		return nil, fmt.Errorf("%w: label selector: %w", provider.ErrInvalidArgument, err)
@@ -181,10 +181,10 @@ func ListByLabel(ctx context.Context, r ctrlclient.Reader, gvk schema.GroupVersi
 		return nil, fmt.Errorf("failed to list resources: %w", err)
 	}
 
-	ids := []model.ServiceID{}
+	ids := []string{}
 	for _, item := range list.Items {
 		if id, ok := item.GetLabels()[ServiceIDLabel]; ok {
-			ids = append(ids, model.ServiceID(id))
+			ids = append(ids, id)
 		}
 	}
 	return ids, nil

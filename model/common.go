@@ -22,10 +22,10 @@ type ServiceInfoBackup struct {
 }
 
 // ServiceID is a unique identifier for a managed service instance.
-type ServiceID string
+type ServiceID = string
 
 // BackupId is a unique identifier for a managed service backup.
-type BackupId string
+type BackupId = string
 
 // PlanSpec is the {"parameters": ...} envelope the contract wraps a plan in.
 type PlanSpec[Params any] struct {

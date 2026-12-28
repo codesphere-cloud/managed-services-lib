@@ -30,7 +30,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	"github.com/codesphere-cloud/managed-services-lib/kube"
-	"github.com/codesphere-cloud/managed-services-lib/model"
 	"github.com/codesphere-cloud/managed-services-lib/provider"
 )
 
@@ -115,7 +114,7 @@ var _ = Describe("Helpers", func() {
 	Describe("ListByLabel", func() {
 		It("returns the service IDs across namespaces", func() {
 			Expect(kube.ListByLabel(ctx, k8s, deploymentGVK, kube.ProviderLabel+"=mysvc")).
-				To(ConsistOf(model.ServiceID("svc-1"), model.ServiceID("svc-2")))
+				To(ConsistOf("svc-1", "svc-2"))
 		})
 
 		It("rejects an invalid selector", func() {

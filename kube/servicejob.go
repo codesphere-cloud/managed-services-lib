@@ -83,12 +83,12 @@ func (j ServiceJob) Spec(spec JobSpec) JobSpec {
 
 // BackupJobName is the name of the Job that takes a backup.
 func BackupJobName(backupID model.BackupId) string {
-	return ServiceJobName(JobOpBackup, string(backupID))
+	return ServiceJobName(JobOpBackup, backupID)
 }
 
 // DeleteBackupJobName is the name of the Job that deletes a backup.
 func DeleteBackupJobName(backupID model.BackupId) string {
-	return ServiceJobName(JobOpDeleteBackup, string(backupID))
+	return ServiceJobName(JobOpDeleteBackup, backupID)
 }
 
 // BackupStatusFromJob maps a Job snapshot to the backup status contract.
