@@ -79,10 +79,10 @@ func (warningLogger) HandleWarningHeaderWithContext(ctx context.Context, code in
 }
 
 // HTTPError maps Kubernetes errors to generic HTTP responses. Pass it to
-// api.RegisterRoutes. A missing or invalid object is the backend's own
-// problem, not the caller's, so only conflicts and a missing namespace keep a
-// 4xx. Other API errors, a missing CRD and an unreachable API server answer
-// 502. Map anything more specific in the provider.
+// api.RegisterRoutes. Only conflicts and a missing namespace keep a 4xx: a
+// missing or invalid object is the backend's problem, not the caller's. Other
+// API errors, a missing CRD and an unreachable API server answer 502. Map
+// anything more specific in the provider.
 func HTTPError(err error) (status int, message string, ok bool) {
 	switch {
 	case isNamespaceNotFound(err):
@@ -99,12 +99,16 @@ func HTTPError(err error) (status int, message string, ok bool) {
 
 // The API server answers this to a create in a namespace that doesn't exist.
 func isNamespaceNotFound(err error) bool {
+	details := statusDetails(err)
+	return apierrors.IsNotFound(err) && details != nil && details.Group == "" && details.Kind == "namespaces"
+}
+
+func statusDetails(err error) *metav1.StatusDetails {
 	var status apierrors.APIStatus
-	if !apierrors.IsNotFound(err) || !errors.As(err, &status) {
-		return false
+	if !errors.As(err, &status) {
+		return nil
 	}
-	details := status.Status().Details
-	return details != nil && details.Group == "" && details.Kind == "namespaces"
+	return status.Status().Details
 }
 
 // Codesphere label keys for managed service resources.
@@ -198,16 +202,15 @@ func StoredReplicas(ctx context.Context, r ctrlclient.Reader, gvk schema.GroupVe
 	return ReplicasFromAnnotation(obj.GetAnnotations(), annotationKey), nil
 }
 
-// Ref names an object of kind gvk for a delete or patch, so custom resources
-// need no Go types.
+// Ref names an object to delete or patch without a Go type.
 func Ref(gvk schema.GroupVersionKind, namespace, name string) *metav1.PartialObjectMetadata {
 	obj := &metav1.PartialObjectMetadata{ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: name}}
 	obj.SetGroupVersionKind(gvk)
 	return obj
 }
 
-// DeleteIfExists deletes obj. One that is already gone counts as deleted, and
-// so does one whose CRD isn't installed or doesn't serve its version.
+// DeleteIfExists deletes obj. It succeeds if obj is already gone, or if its
+// CRD isn't installed or doesn't serve its version.
 func DeleteIfExists(ctx context.Context, w ctrlclient.Writer, obj ctrlclient.Object) error {
 	err := w.Delete(ctx, obj)
 	if meta.IsNoMatchError(err) {
@@ -218,11 +221,11 @@ func DeleteIfExists(ctx context.Context, w ctrlclient.Writer, obj ctrlclient.Obj
 
 // PatchUnchanged applies patch to obj, of kind gvk, only while its UID and
 // generation are still the ones in obj. Otherwise it returns
-// provider.ErrConflict, or provider.ErrServiceNotFound if obj is gone. It
-// ignores the resourceVersion, which every status write bumps. The kind needs
-// a generation, so not a Secret or ConfigMap; without a status subresource,
-// status writes bump it too.
+// provider.ErrConflict, or provider.ErrServiceNotFound if obj is gone. The
+// kind needs a generation, so not a Secret or ConfigMap, and a status
+// subresource, or status writes count as changes.
 func PatchUnchanged(ctx context.Context, w ctrlclient.Writer, gvk schema.GroupVersionKind, obj metav1.Object, patch JSONPatch) error {
+	// Not the resourceVersion, which every status write bumps.
 	guarded := append(JSONPatch{
 		{Op: "test", Path: "/metadata/uid", Value: obj.GetUID()},
 		{Op: "test", Path: "/metadata/generation", Value: obj.GetGeneration()},
@@ -240,12 +243,8 @@ func PatchUnchanged(ctx context.Context, w ctrlclient.Writer, gvk schema.GroupVe
 
 // Unlike a patch that breaks the object's schema, a failed test op names no field.
 func isFailedTest(err error) bool {
-	var status apierrors.APIStatus
-	if !apierrors.IsInvalid(err) || !errors.As(err, &status) {
-		return false
-	}
-	details := status.Status().Details
-	return details == nil || len(details.Causes) == 0
+	details := statusDetails(err)
+	return apierrors.IsInvalid(err) && (details == nil || len(details.Causes) == 0)
 }
 
 // listMetadata lists only the metadata, so custom resources need no Go types.
@@ -297,9 +296,9 @@ type PatchOp struct {
 // JSONPatch is a JSON patch for Client.Patch. Use it to change an element of
 // a list that server-side apply and merge patches can only replace whole, such
 // as a container in a custom resource whose CRD has no list-type markers. To
-// apply it only while the object is unchanged, use PatchUnchanged. With test
-// ops of your own, map Invalid and Conflict to provider.ErrConflict: the API
-// server answers a failed one with either, and HTTPError answers Invalid with 502.
+// apply it only while the object is unchanged, use PatchUnchanged. The API
+// server answers a failed test op of your own with Invalid or Conflict; map
+// both to provider.ErrConflict.
 type JSONPatch []PatchOp
 
 var _ ctrlclient.Patch = JSONPatch(nil)

@@ -128,11 +128,12 @@ The field owner is required: `JobRunner` writes with server-side apply.
 
 The helpers in `kube` take the smallest client interface they need:
 
-- `FindServiceNamespace`, `ListByLabel` and `StoredReplicas` read services by their labels.
-- `DeleteIfExists` accepts an object that is already gone, or whose CRD isn't installed.
+- `FindServiceNamespace` and `ListByLabel` find services by their labels.
+- `StoredReplicas` reads a replica count from an annotation.
+- `DeleteIfExists` succeeds if the object is already gone or its CRD isn't installed.
 - `JSONPatch` changes one element of a list in a custom resource whose CRD has no list-type
   markers, where server-side apply and merge patches can only replace the whole list. Pass it to the
-  client's `Patch`, or to `PatchUnchanged` to apply it only while the object is the one you read.
+  client's `Patch`, or to `PatchUnchanged` to apply it only while the object is unchanged.
 - `Ref` names an object to delete or patch without a Go type.
 
 Errors that `HandleError` does not know go to the mappers passed to `api.RegisterRoutes`, in order,
