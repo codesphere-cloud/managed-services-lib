@@ -11,6 +11,7 @@ import (
 	. "github.com/onsi/gomega"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
@@ -196,5 +197,12 @@ var _ = Describe("DeleteSecrets", func() {
 		expectDeletes(apierrors.NewNotFound(schema.GroupResource{}, "gone"))
 
 		Expect(coco.DeleteSecrets(ctx, k8s, "ms-ns", "secret-sync-svc-1", "svc-1-user")).To(Succeed())
+	})
+
+	It("deletes the Secrets where the ExternalSecret CRD isn't installed", func() {
+		expectDeletes(&meta.NoKindMatchError{})
+
+		Expect(coco.DeleteSecrets(ctx, k8s, "ms-ns", "secret-sync-svc-1", "svc-1-user")).To(Succeed())
+		Expect(deleted).To(ContainElement("Secret svc-1-user"))
 	})
 })

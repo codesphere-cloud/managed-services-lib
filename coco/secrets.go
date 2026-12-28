@@ -82,9 +82,7 @@ var legacySyncerGVKs = []schema.GroupVersionKind{
 func DeleteSecrets(ctx context.Context, k ctrlclient.Client, namespace, legacySyncer string, secretNames ...string) error {
 	var errs []error
 	del := func(gvk schema.GroupVersionKind, name string) {
-		obj := &metav1.PartialObjectMetadata{ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: name}}
-		obj.SetGroupVersionKind(gvk)
-		if err := k.Delete(ctx, obj); ctrlclient.IgnoreNotFound(err) != nil {
+		if err := kube.DeleteIfExists(ctx, k, kube.Ref(gvk, namespace, name)); err != nil {
 			errs = append(errs, fmt.Errorf("deleting %s %s: %w", gvk.Kind, name, err))
 		}
 	}

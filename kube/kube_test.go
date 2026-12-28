@@ -7,23 +7,36 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/gbytes"
+	gomegatypes "github.com/onsi/gomega/types"
 
 	appsv1 "k8s.io/api/apps/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/apimachinery/pkg/util/validation/field"
 	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	"github.com/codesphere-cloud/managed-services-lib/kube"
 	"github.com/codesphere-cloud/managed-services-lib/provider"
+)
+
+var (
+	errBoom    = errors.New("boom")
+	errInvalid = apierrors.NewInvalid(schema.GroupKind{Kind: "Deployment"}, "svc-1",
+		field.ErrorList{field.Invalid(field.NewPath("spec", "replicas"), -1, "must be >= 0")})
 )
 
 var _ = DescribeTable("HTTPError",
@@ -37,7 +50,9 @@ var _ = DescribeTable("HTTPError",
 	Entry("update conflict", apierrors.NewConflict(schema.GroupResource{Resource: "pods"}, "p", nil), http.StatusConflict, true),
 	Entry("invalid object", apierrors.NewInvalid(schema.GroupKind{Kind: "Pod"}, "p", nil), http.StatusBadGateway, true),
 	Entry("other API error", apierrors.NewServiceUnavailable("down"), http.StatusBadGateway, true),
-	Entry("not a Kubernetes error", errors.New("boom"), 0, false),
+	Entry("missing namespace", fmt.Errorf("create: %w", apierrors.NewNotFound(schema.GroupResource{Resource: "namespaces"}, "rg-1")), http.StatusNotFound, true),
+	Entry("missing CRD", fmt.Errorf("list: %w", &meta.NoKindMatchError{}), http.StatusBadGateway, true),
+	Entry("not a Kubernetes error", errBoom, 0, false),
 )
 
 var _ = Describe("Helpers", func() {
@@ -106,6 +121,73 @@ var _ = Describe("Helpers", func() {
 			_, err := kube.ListByLabel(ctx, k8s, deploymentGVK, "=")
 			Expect(err).To(MatchError(provider.ErrInvalidArgument))
 		})
+	})
+
+	Describe("DeleteIfExists", func() {
+		It("deletes the object, and accepts that it is gone", func() {
+			ref := kube.Ref(deploymentGVK, "rg-1", "svc-1")
+			Expect(kube.DeleteIfExists(ctx, k8s, ref)).To(Succeed())
+			Expect(apierrors.IsNotFound(k8s.Get(ctx, key, &appsv1.Deployment{}))).To(BeTrue())
+			Expect(kube.DeleteIfExists(ctx, k8s, ref)).To(Succeed())
+		})
+
+		DescribeTable("errors", func(err error, matcher gomegatypes.GomegaMatcher) {
+			k8s = interceptor.NewClient(fake.NewFakeClient(), interceptor.Funcs{
+				Delete: func(context.Context, ctrlclient.WithWatch, ctrlclient.Object, ...ctrlclient.DeleteOption) error {
+					return err
+				},
+			})
+			Expect(kube.DeleteIfExists(ctx, k8s, kube.Ref(deploymentGVK, "rg-1", "svc-1"))).To(matcher)
+		},
+			Entry("accepts a missing CRD", &meta.NoKindMatchError{}, Succeed()),
+			Entry("passes others on", errBoom, MatchError(errBoom)),
+		)
+	})
+
+	Describe("PatchUnchanged", func() {
+		patch := kube.JSONPatch{{Op: "replace", Path: "/spec/replicas", Value: 5}}
+
+		var read *appsv1.Deployment
+		BeforeEach(func() {
+			read = deployment("rg-1", "svc-1", "mysvc")
+			read.UID, read.Generation, read.Spec.Replicas = "uid-1", 7, new(int32(1))
+			k8s = fake.NewClientBuilder().WithObjects(read.DeepCopy()).Build()
+		})
+		replicas := func() int32 {
+			dep := &appsv1.Deployment{}
+			ExpectWithOffset(1, k8s.Get(ctx, key, dep)).To(Succeed())
+			return *dep.Spec.Replicas
+		}
+
+		It("patches the object it was given", func() {
+			Expect(kube.PatchUnchanged(ctx, k8s, deploymentGVK, read, patch)).To(Succeed())
+			Expect(replicas()).To(BeEquivalentTo(5))
+		})
+
+		DescribeTable("leaves an object alone that", func(change func()) {
+			change()
+			Expect(kube.PatchUnchanged(ctx, k8s, deploymentGVK, read, patch)).NotTo(Succeed())
+			Expect(replicas()).To(BeEquivalentTo(1))
+		},
+			Entry("was recreated", func() { read.UID = "uid-0" }),
+			Entry("has a new spec", func() { read.Generation = 6 }),
+		)
+
+		// The fake client has no API error for a failed test op.
+		DescribeTable("maps the API server's answer", func(err, want error) {
+			k8s = interceptor.NewClient(fake.NewFakeClient(), interceptor.Funcs{
+				Patch: func(context.Context, ctrlclient.WithWatch, ctrlclient.Object, ctrlclient.Patch, ...ctrlclient.PatchOption) error {
+					return err
+				},
+			})
+			Expect(kube.PatchUnchanged(ctx, k8s, deploymentGVK, read, patch)).To(MatchError(want))
+		},
+			Entry("a failed test op as Invalid", apierrors.NewInvalid(schema.GroupKind{}, "svc-1", nil), provider.ErrConflict),
+			Entry("a failed test op as Conflict", apierrors.NewConflict(schema.GroupResource{}, "svc-1", nil), provider.ErrConflict),
+			Entry("a patch that breaks the schema", errInvalid, errInvalid),
+			Entry("a deleted object", apierrors.NewNotFound(schema.GroupResource{}, "svc-1"), provider.ErrServiceNotFound),
+			Entry("any other error", errBoom, errBoom),
+		)
 	})
 
 	Describe("StoredReplicas", func() {
@@ -192,16 +274,48 @@ var _ = Describe("NewClient", func() {
 		Expect(err).To(MatchError(ContainSubstring("FieldOwner")))
 	})
 
-	It("builds both clients from KUBECONFIG", func() {
+	useCluster := func(server string) {
 		path := filepath.Join(GinkgoT().TempDir(), "config")
 		Expect(os.WriteFile(path, []byte(`apiVersion: v1
 kind: Config
-clusters: [{name: c, cluster: {server: "https://127.0.0.1:6443"}}]
+clusters: [{name: c, cluster: {server: "`+server+`"}}]
 users: [{name: u, user: {token: t}}]
 contexts: [{name: x, context: {cluster: c, user: u}}]
 current-context: x
 `), 0o600)).To(Succeed())
 		GinkgoT().Setenv("KUBECONFIG", path)
+	}
+
+	It("logs the API server's warnings", func() {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Warning", `299 - "unknown field \"spec.foo\""`)
+			w.WriteHeader(http.StatusNotFound)
+		}))
+		DeferCleanup(server.Close)
+		useCluster(server.URL)
+		logs := gbytes.NewBuffer()
+		DeferCleanup(slog.SetDefault, slog.Default())
+		slog.SetDefault(slog.New(slog.NewJSONHandler(logs, nil)))
+
+		k8s, err := kube.NewClient(ctrlclient.Options{FieldOwner: "ms-test"})
+		Expect(err).NotTo(HaveOccurred())
+		Expect(k8s.List(context.Background(), &appsv1.DeploymentList{})).NotTo(Succeed())
+		Expect(logs).To(gbytes.Say("spec.foo"))
+	})
+
+	It("maps an unreachable API server to 502", func() {
+		server := httptest.NewServer(http.NotFoundHandler())
+		server.Close()
+		useCluster(server.URL)
+
+		k8s, err := kube.NewClient(ctrlclient.Options{FieldOwner: "ms-test"})
+		Expect(err).NotTo(HaveOccurred())
+		status, _, _ := kube.HTTPError(k8s.List(context.Background(), &appsv1.DeploymentList{}))
+		Expect(status).To(Equal(http.StatusBadGateway))
+	})
+
+	It("builds both clients from KUBECONFIG", func() {
+		useCluster("https://127.0.0.1:6443")
 
 		k8s, err := kube.NewClient(ctrlclient.Options{FieldOwner: "ms-test"})
 		Expect(err).NotTo(HaveOccurred())

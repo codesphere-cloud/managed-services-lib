@@ -165,7 +165,7 @@ var _ = Describe("Routes", func() {
 
 			Expect(w.Code).To(Equal(http.StatusCreated))
 			Expect(p.created).To(HaveLen(1))
-			Expect(p.created[0].ID).To(Equal(model.ServiceID("a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11")))
+			Expect(p.created[0].ID).To(Equal("a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11"))
 			Expect(p.created[0].TeamID).To(Equal(7))
 			Expect(p.created[0].CustomSubdomain).To(HaveValue(Equal("my-db")))
 			Expect(p.created[0].Name).To(HaveValue(Equal("my-service")))
@@ -325,7 +325,7 @@ var _ = Describe("Routes", func() {
 
 			Expect(w.Code).To(Equal(http.StatusNoContent))
 			Expect(p.updated).To(HaveLen(1))
-			Expect(p.updated[0].ID).To(Equal(model.ServiceID("svc-1")))
+			Expect(p.updated[0].ID).To(Equal("svc-1"))
 			Expect(p.updated[0].TeamID).To(Equal(7))
 			Expect(p.updated[0].CustomSubdomain).To(HaveValue(Equal("my-db")))
 			Expect(p.updated[0].Name).To(HaveValue(Equal("my-service")))
@@ -531,7 +531,7 @@ var _ = Describe("Routes", func() {
 			p.statusFunc = func(ctx context.Context, ids []model.ServiceID) (map[model.ServiceID]model.ServiceStatus[fakeParams, fakeConfig, fakeDetails], error) {
 				patterns := make(map[client.ServiceLocation]string, len(ids))
 				for _, id := range ids {
-					patterns[client.ServiceLocation{Namespace: "rg-1", ID: id}] = "data-" + regexp.QuoteMeta(string(id)) + "-[0-9]+"
+					patterns[client.ServiceLocation{Namespace: "rg-1", ID: id}] = "data-" + regexp.QuoteMeta(id) + "-[0-9]+"
 				}
 				used, err := prometheus.StorageUsedMiBMatching(ctx, patterns)
 				Expect(err).NotTo(HaveOccurred())
