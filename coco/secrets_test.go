@@ -11,6 +11,7 @@ import (
 	. "github.com/onsi/gomega"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
@@ -168,18 +169,18 @@ var _ = Describe("DeleteSecrets", func() {
 		deleted = nil
 	})
 
-	expectDeletes := func(err error) {
+	expectDeletes := func(result func(kind string) error) {
 		k8s = fake.NewClientBuilder().WithInterceptorFuncs(interceptor.Funcs{
 			Delete: func(_ context.Context, _ ctrlclient.WithWatch, obj ctrlclient.Object, _ ...ctrlclient.DeleteOption) error {
 				Expect(obj.GetNamespace()).To(Equal("ms-ns"))
 				deleted = append(deleted, obj.GetObjectKind().GroupVersionKind().GroupKind().String()+" "+obj.GetName())
-				return err
+				return result(obj.GetObjectKind().GroupVersionKind().Kind)
 			},
 		}).Build()
 	}
 
 	It("stops whatever fills the Secrets, including a legacy syncer, before deleting them", func() {
-		expectDeletes(nil)
+		expectDeletes(func(string) error { return nil })
 
 		Expect(coco.DeleteSecrets(ctx, k8s, "ms-ns", "secret-sync-svc-1", "svc-1-user")).To(Succeed())
 		Expect(deleted).To(Equal([]string{
@@ -193,8 +194,20 @@ var _ = Describe("DeleteSecrets", func() {
 	})
 
 	It("skips what is already gone", func() {
-		expectDeletes(apierrors.NewNotFound(schema.GroupResource{}, "gone"))
+		expectDeletes(func(string) error { return apierrors.NewNotFound(schema.GroupResource{}, "gone") })
 
 		Expect(coco.DeleteSecrets(ctx, k8s, "ms-ns", "secret-sync-svc-1", "svc-1-user")).To(Succeed())
+	})
+
+	It("deletes the Secrets where the ExternalSecret CRD isn't installed", func() {
+		expectDeletes(func(kind string) error {
+			if kind == "ExternalSecret" {
+				return &meta.NoKindMatchError{}
+			}
+			return nil
+		})
+
+		Expect(coco.DeleteSecrets(ctx, k8s, "ms-ns", "secret-sync-svc-1", "svc-1-user")).To(Succeed())
+		Expect(deleted).To(ContainElement("Secret svc-1-user"))
 	})
 })

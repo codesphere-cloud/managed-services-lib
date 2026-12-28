@@ -8,13 +8,16 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
+	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
 
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/labels"
@@ -61,23 +64,47 @@ func restConfig() (*rest.Config, error) {
 		return nil, fmt.Errorf("loading kubernetes config: %w", err)
 	}
 	config.Wrap(func(rt http.RoundTripper) http.RoundTripper { return otelhttp.NewTransport(rt) })
+	config.WarningHandlerWithContext = warningLogger{}
 	return config, nil
 }
 
-// HTTPError maps Kubernetes API errors to generic HTTP responses. Pass it to
+// controller-runtime's own handler drops warnings unless its global logger is set.
+type warningLogger struct{}
+
+func (warningLogger) HandleWarningHeaderWithContext(ctx context.Context, code int, _, message string) {
+	// 299 is the only code the API server uses.
+	if code == 299 && message != "" {
+		slog.WarnContext(ctx, "kubernetes API warning", "warning", message)
+	}
+}
+
+// HTTPError maps Kubernetes errors to generic HTTP responses. Pass it to
 // api.RegisterRoutes. A missing or invalid object is the backend's own
-// problem, not the caller's, so only conflicts keep a 4xx; other API errors
-// answer 502. Map anything more specific in the provider.
+// problem, not the caller's, so only conflicts and a missing namespace keep a
+// 4xx. Other API errors, a missing CRD and an unreachable API server answer
+// 502. Map anything more specific in the provider.
 func HTTPError(err error) (status int, message string, ok bool) {
 	switch {
+	case isNamespaceNotFound(err):
+		return http.StatusNotFound, provider.ErrNamespaceNotFound.Error(), true
 	case apierrors.IsAlreadyExists(err):
 		return http.StatusConflict, "resource already exists", true
 	case apierrors.IsConflict(err):
 		return http.StatusConflict, "resource changed meanwhile, retry", true
-	case errors.As(err, new(apierrors.APIStatus)):
+	case errors.As(err, new(apierrors.APIStatus)), errors.As(err, new(*url.Error)), meta.IsNoMatchError(err):
 		return http.StatusBadGateway, "upstream service error", true
 	}
 	return 0, "", false
+}
+
+// The API server answers this to a create in a namespace that doesn't exist.
+func isNamespaceNotFound(err error) bool {
+	var status apierrors.APIStatus
+	if !apierrors.IsNotFound(err) || !errors.As(err, &status) {
+		return false
+	}
+	details := status.Status().Details
+	return details != nil && details.Group == "" && details.Kind == "namespaces"
 }
 
 // Codesphere label keys for managed service resources.
@@ -140,7 +167,7 @@ func FindServiceNamespace(ctx context.Context, r ctrlclient.Reader, gvk schema.G
 
 // ListByLabel returns the service IDs of the objects of kind gvk that match
 // labelSelector, across all namespaces.
-func ListByLabel(ctx context.Context, r ctrlclient.Reader, gvk schema.GroupVersionKind, labelSelector string) ([]string, error) {
+func ListByLabel(ctx context.Context, r ctrlclient.Reader, gvk schema.GroupVersionKind, labelSelector string) ([]model.ServiceID, error) {
 	selector, err := labels.Parse(labelSelector)
 	if err != nil {
 		return nil, fmt.Errorf("%w: label selector: %w", provider.ErrInvalidArgument, err)
@@ -150,10 +177,10 @@ func ListByLabel(ctx context.Context, r ctrlclient.Reader, gvk schema.GroupVersi
 		return nil, fmt.Errorf("failed to list resources: %w", err)
 	}
 
-	ids := []string{}
+	ids := []model.ServiceID{}
 	for _, item := range list.Items {
 		if id, ok := item.GetLabels()[ServiceIDLabel]; ok {
-			ids = append(ids, id)
+			ids = append(ids, model.ServiceID(id))
 		}
 	}
 	return ids, nil
@@ -169,6 +196,56 @@ func StoredReplicas(ctx context.Context, r ctrlclient.Reader, gvk schema.GroupVe
 		return 0, err
 	}
 	return ReplicasFromAnnotation(obj.GetAnnotations(), annotationKey), nil
+}
+
+// Ref names an object of kind gvk for a delete or patch, so custom resources
+// need no Go types.
+func Ref(gvk schema.GroupVersionKind, namespace, name string) *metav1.PartialObjectMetadata {
+	obj := &metav1.PartialObjectMetadata{ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: name}}
+	obj.SetGroupVersionKind(gvk)
+	return obj
+}
+
+// DeleteIfExists deletes obj. One that is already gone counts as deleted, and
+// so does one whose CRD isn't installed or doesn't serve its version.
+func DeleteIfExists(ctx context.Context, w ctrlclient.Writer, obj ctrlclient.Object) error {
+	err := w.Delete(ctx, obj)
+	if meta.IsNoMatchError(err) {
+		return nil
+	}
+	return ctrlclient.IgnoreNotFound(err)
+}
+
+// PatchUnchanged applies patch to obj, of kind gvk, only while its UID and
+// generation are still the ones in obj. Otherwise it returns
+// provider.ErrConflict, or provider.ErrServiceNotFound if obj is gone. It
+// ignores the resourceVersion, which every status write bumps. The kind needs
+// a generation, so not a Secret or ConfigMap; without a status subresource,
+// status writes bump it too.
+func PatchUnchanged(ctx context.Context, w ctrlclient.Writer, gvk schema.GroupVersionKind, obj metav1.Object, patch JSONPatch) error {
+	guarded := append(JSONPatch{
+		{Op: "test", Path: "/metadata/uid", Value: obj.GetUID()},
+		{Op: "test", Path: "/metadata/generation", Value: obj.GetGeneration()},
+	}, patch...)
+	err := w.Patch(ctx, Ref(gvk, obj.GetNamespace(), obj.GetName()), guarded)
+	// A failed test op comes back as either, depending on the API server.
+	if isFailedTest(err) || apierrors.IsConflict(err) {
+		return fmt.Errorf("%w: the service changed while the request was handled, check its status and retry", provider.ErrConflict)
+	}
+	if apierrors.IsNotFound(err) {
+		return fmt.Errorf("%w: it was deleted while the request was handled", provider.ErrServiceNotFound)
+	}
+	return err
+}
+
+// Unlike a patch that breaks the object's schema, a failed test op names no field.
+func isFailedTest(err error) bool {
+	var status apierrors.APIStatus
+	if !apierrors.IsInvalid(err) || !errors.As(err, &status) {
+		return false
+	}
+	details := status.Status().Details
+	return details == nil || len(details.Causes) == 0
 }
 
 // listMetadata lists only the metadata, so custom resources need no Go types.
@@ -219,10 +296,10 @@ type PatchOp struct {
 
 // JSONPatch is a JSON patch for Client.Patch. Use it to change an element of
 // a list that server-side apply and merge patches can only replace whole, such
-// as a container in a custom resource whose CRD has no list-type markers. Add
-// test ops to apply it only while the fields they name are unchanged. The API
-// server answers a failed test op with Invalid or Conflict; map both to
-// provider.ErrConflict, since HTTPError answers Invalid with 502.
+// as a container in a custom resource whose CRD has no list-type markers. To
+// apply it only while the object is unchanged, use PatchUnchanged. With test
+// ops of your own, map Invalid and Conflict to provider.ErrConflict: the API
+// server answers a failed one with either, and HTTPError answers Invalid with 502.
 type JSONPatch []PatchOp
 
 var _ ctrlclient.Patch = JSONPatch(nil)

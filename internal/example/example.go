@@ -122,15 +122,7 @@ func (p *Provider) Create(ctx context.Context, req provider.CreateRequest[Plan, 
 }
 
 func (p *Provider) List(ctx context.Context) ([]model.ServiceID, error) {
-	ids, err := kube.ListByLabel(ctx, p.k8s, deploymentGVK, kube.ProviderLabel+"="+ProviderType)
-	if err != nil {
-		return nil, err
-	}
-	result := make([]model.ServiceID, len(ids))
-	for i, id := range ids {
-		result[i] = model.ServiceID(id)
-	}
-	return result, nil
+	return kube.ListByLabel(ctx, p.k8s, deploymentGVK, kube.ProviderLabel+"="+ProviderType)
 }
 
 func (p *Provider) GetStatus(ctx context.Context, ids []model.ServiceID) (map[model.ServiceID]model.ServiceStatus[Plan, Config, Details], error) {
@@ -200,7 +192,7 @@ func (p *Provider) Delete(ctx context.Context, id model.ServiceID) error {
 	if err != nil {
 		return err
 	}
-	return ctrlclient.IgnoreNotFound(p.k8s.Delete(ctx, dep))
+	return kube.DeleteIfExists(ctx, p.k8s, dep)
 }
 
 func (p *Provider) TakeBackup(ctx context.Context, req provider.BackupRequest) error {
